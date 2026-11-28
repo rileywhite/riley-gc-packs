@@ -152,6 +152,29 @@ The tier follows the kind of agent. A few placements are worth calling out:
 - **`review-synthesizer` is an engineer at medium effort.** It aggregates
   verdicts the reviewers have already reasoned out.
 
+## Plain language for documents people read
+
+Every agent is told to write documents people read in plain language, as
+ISO 24495-1:2023 (Plain language, Part 1: Governing principles and
+guidelines) defines it. The rule covers READMEs, runbooks, docs, decision
+records, setup and deploy guides, pull request descriptions, and interface or
+error text. It does not cover code comments or files that machines read, such
+as config and test fixtures. When an agent changes a document like this, it
+brings the parts it touches up to the standard.
+
+The rule lives in one place, `template-fragments/plain-language.template.md`,
+and reaches agents in two ways:
+
+| Agents | How they get it |
+|---|---|
+| the mayor | this pack's `[agent_defaults]` |
+| every agent in `gc`, `bd` and `compound-engineering` | `append_fragments` in its patch in that pack |
+
+Two kinds of agent do not get it. The `gc.control-dispatcher` runs a script
+and has no prompt. gc's built-in `claude`, `codex` and `gemini` fallback
+workers cannot be patched from a pack, so a city that uses them needs its own
+`[agent_defaults] append_fragments = ["plain-language"]`.
+
 ## The mayor
 
 The mayor declares `scope = "city"`. Agents from a city-imported pack are

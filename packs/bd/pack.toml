@@ -15,7 +15,7 @@
 
 [pack]
 name = "bd-tiered"
-version = "0.12.0"
+version = "0.13.0"
 schema = 2
 description = "gc's bundled bd pack, with a capability tier for every agent."
 
@@ -28,8 +28,11 @@ source = "https://github.com/gastownhall/gascity/tree/main/examples/bd"
 version = "sha:2e643dc2eb5ff84d9853ecaa6961a87a8e4043ae"
 
 # ── agent tiers ────────────────────────────────────────────────────────
+# Every agent patch below also appends the house pack's plain-language
+# fragment, so documents people read follow ISO 24495-1 plain language.
 
 # mechanical: polls, sweeps, routes. Nothing here forms a judgment.
 [[patches.agent]]
 name = "dog"
 option_defaults = { model = "custodian", effort = "low" }
+append_fragments = ["plain-language"]
