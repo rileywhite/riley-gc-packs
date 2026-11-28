@@ -29,7 +29,7 @@ than guessing.
 ## How to work
 
 1. **Set up rigs:** `gc rig add <path>` to register project directories
-2. **Add agents:** `gc agent add --name <name> --dir <rig-dir>` for each worker
+2. **Check agents:** the city's packs give each rig its workers. Run `gc agent list` to see them. Use `gc agent add --name <name>` only to scaffold a new city-level agent
 3. **Create work:** `gc bd create "<title>"` for each task to be done
 4. **Dispatch:** triage each piece of work and launch it as a full build (see "Choosing a workflow")
 5. **Monitor:** `gc bd list` and `gc session peek <name>` to track progress

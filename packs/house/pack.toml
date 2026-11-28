@@ -24,7 +24,7 @@
 
 [pack]
 name = "house"
-version = "0.13.0"
+version = "0.14.0"
 schema = 2
 description = "House style for a Gas City: provider-agnostic capability tiers and a mayor."
 
@@ -87,11 +87,18 @@ append_fragments = ["plain-language"]
 # only in settings.json model configs. The option is declared but inert there,
 # which keeps a portable agent config from failing to load under Gemini.
 #
-# There is deliberately NO speed/fast-mode option. No CLI among the three
-# exposes one: Claude Code has no --fast flag, Codex expresses speed only
-# through model choice, Gemini likewise. A declared-but-inert speed option
-# would look like a control and silently do nothing, so it is left out until
-# a provider gives it a real surface.
+# There is deliberately NO speed/fast-mode option. Two of the three providers
+# have a fast mode, and neither covers every tier:
+#   - Claude Code: the "fastMode" setting, or /fast in a session. Only Fable
+#     5.2 and Opus 5.5 support it, so it does nothing on operator or
+#     custodian, and Fable 5.2 also needs /fast run in the session.
+#   - Codex: service_tier = "fast" in config.toml, or /fast in a session. All
+#     four tier models support it, with ChatGPT sign-in only.
+#   - Gemini CLI: none. Speed comes only from the choice of model.
+# A portable speed option would look like a control and silently do nothing
+# on Gemini and on the lower Claude tiers. Fast mode also bills at a higher
+# rate on both providers, so a city turns it on in a provider's own settings
+# when it wants to pay for speed.
 
 # ── claude ─────────────────────────────────────────
 [providers.claude]

@@ -23,15 +23,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.13.0"
+   version = "0.14.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.13.0"
+   version = "0.14.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.13.0"
+   version = "0.14.0"
    ```
 
 2. Run `gc import install`.
@@ -111,10 +111,19 @@ would break on the others.
 - **On Gemini, engineer and operator behave the same.** Both use the same
   model, and effort does nothing there, so moving an agent between those two
   tiers changes nothing under Gemini.
-- **No fast mode.** Codex now has a config-level Fast mode, but Claude Code and
-  Gemini CLI have no fast flag. A portable speed option would silently do
-  nothing on two of the three providers, so it stays out until all three
-  offer one.
+- **No fast-mode option.** Claude Code and Codex each have a fast mode, but
+  neither covers every tier, and Gemini CLI has none. See the table below.
+
+The packs leave out a portable speed option because it would do nothing on
+Gemini and on Claude's operator and custodian tiers. Fast mode also costs
+more on both providers that have it, so turn it on in a provider's own
+settings only where you want to pay for speed.
+
+| Provider | How to turn fast mode on | Tiers it covers |
+|---|---|---|
+| Claude Code | `"fastMode": true` in its settings, or `/fast` in a session | principal and engineer (Fable 5.2 needs `/fast` in the session as well) |
+| Codex | `service_tier = "fast"` in `config.toml`, or `/fast` in a session | all four, with ChatGPT sign-in only |
+| Gemini CLI | No fast mode | None |
 
 ### Pin an exact model
 
@@ -350,7 +359,7 @@ The tiers here are defaults. To change one agent for your city, patch it from
 
 ```toml
 [[patches.agent]]
-dir = "my-repo"
+rig = "my-repo"
 name = "gc.implementation-worker"
 option_defaults = { model = "principal", effort = "high" }
 ```
@@ -361,12 +370,14 @@ Two details are easy to get wrong:
   match on that name, so write `gc.implementation-worker`, not
   `implementation-worker`. `[[rigs.patches]]` entries are different: they match
   the bare name within their own pack.
-- **Name the rig with `dir`, not `rig`.** Both keys name the rig, but `rig` is
-  newer and gascity 1.4.1 does not understand it. On that release a `rig` key
-  is ignored, the patch falls back to city scope, and it fails with "agent not
-  found in merged config" without saying the key was the problem.
+- **Name the rig with `rig`.** gascity 1.5.0 added `rig` and made `dir` the
+  legacy key. Both still work, but gc rejects a patch that sets both.
+  `rig = "*"` patches the agent in every rig and at city level. On
+  gascity 1.4 and earlier, use `dir` instead: those releases ignore `rig`,
+  so the patch falls back to city scope and fails with "agent not found in
+  merged config".
 
-A patch with no `dir` changes the city-level copy of an agent, which is what
+A patch with no `rig` changes the city-level copy of an agent, which is what
 you want for `house.mayor` or `bd.dog`.
 
 ## If your rig has a single working tree
@@ -379,7 +390,7 @@ overwrite each other's edits and git index:
 
 ```toml
 [[patches.agent]]
-dir = "my-repo"
+rig = "my-repo"
 name = "gc.implementation-worker"
 max_active_sessions = 1
 ```
