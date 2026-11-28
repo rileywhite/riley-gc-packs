@@ -1,44 +1,64 @@
 # riley-gc-packs
 
-Opt-in [Gas City](https://github.com/gastownhall/gascity) packs.
+Packs that set up a [Gas City](https://github.com/gastownhall/gascity) city
+with a ready-made team of agents. Every agent gets a model tier and an effort
+level, a mayor triages incoming work and launches builds, and house rules
+apply to every agent.
 
-A pack is a unit of workspace configuration: agents, commands, formulas,
-services, providers, or any combination. Packs compose through `pack.toml`
-imports, so a city opts into any subset without forking.
+## The packs
 
-## Packs
-
-| Pack | Bind as | What it does |
+| Pack | Import name | What it gives you |
 |---|---|---|
-| [gc](packs/gc) | `gc` | The public gascity pack, its worker roles and gc core, with a capability tier for every agent. |
-| [bd](packs/bd) | `bd` | gc's bundled beads pack, with a capability tier for every agent. |
-| [house](packs/house) | `house` | House style: the provider-agnostic tier vocabulary the other packs select from, and a mayor. |
-| [compound-engineering](packs/compound-engineering) | `compound-engineering` | Optional. Every Inc.'s Compound Engineering methodology as a build factory, with a capability tier for every agent. |
+| [gc](packs/gc) | `gc` | gascity's worker roles and build formulas, plus gc's core pack, with a tier and effort for every agent |
+| [bd](packs/bd) | `bd` | gc's beads pack (the bead stores and their maintenance), with a tier and effort for its agent |
+| [house](packs/house) | `house` | what the tier names mean on each provider, the mayor, house rules for every agent, and maintenance orders |
+| [compound-engineering](packs/compound-engineering) | `compound-engineering` | Optional. Every Inc.'s Compound Engineering build workflow, with a tier and effort for every agent |
 
-A city composes `gc`, `bd` and `house`, and can add `compound-engineering` on
-top. `gc`, `bd` and `compound-engineering` inherit upstream packs and tier
-their agents; `house` holds what is shared, so it can tune other packs the
-same way.
+A city imports `gc`, `bd` and `house` together, and can add
+`compound-engineering`. Use the import names shown: agents are named after
+them, such as `gc.implementation-worker`, and several upstream packs expect
+these exact names.
 
-## Installing
+## Install
 
-Packs are imported by URL. Point `source` at the repository with the pack
-path after a `//` separator:
+1. In your city's `pack.toml`, add the imports:
 
-```toml
-[imports.gc]
-source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
+   ```toml
+   [imports.gc]
+   source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
+   version = "0.13.0"
 
-[imports.bd]
-source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
+   [imports.bd]
+   source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
+   version = "0.13.0"
 
-[imports.house]
-source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
+   [imports.house]
+   source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
+   version = "0.13.0"
 
-# optional
-[imports.compound-engineering]
-source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-```
+   # optional
+   [imports.compound-engineering]
+   source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
+   version = "0.13.0"
+   ```
 
-Then run `gc import install`. See each pack's README for its binding, and
-[house](packs/house) for anything a city still has to write for itself.
+2. Run `gc import install`.
+3. Finish the settings a pack cannot set for you, as described in
+   [house: What still belongs in your city.toml](packs/house#what-still-belongs-in-your-citytoml).
+
+All four packs share one version number. To upgrade, set every import's
+`version` to the new release, then run `gc import upgrade`.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| city | A Gas City workspace: its controller, its agents and its bead stores. |
+| rig | A repository the city works on. |
+| pack | A bundle of Gas City configuration, such as agents, formulas, orders and providers, that a city imports in `pack.toml`. |
+| import name | The key under `[imports.<name>]`. It becomes the prefix on every agent the pack adds. Gas City also calls it the binding. |
+| bead | A work item in the city's issue tracker, beads (`bd`). |
+| formula | A workflow template, such as `build-basic` or `compound-build`. |
+| order | A job the controller runs on a schedule or a trigger. |
+| tier | The kind of agent: principal, engineer, operator or custodian. Each provider maps a tier to one of its models. See [house](packs/house#capability-tiers). |
+| effort | How much an agent reasons per step: `low`, `medium`, `high`, `xhigh` or `max`. |

@@ -1,52 +1,62 @@
 # house
 
-House style for a Gas City. The shared layer a city composes next to the packs
-it inherits: the capability-tier vocabulary their agents select from, the
-city's mayor, and any ways of working the city wants on top of upstream.
+The house pack holds what every city shares:
 
-It imports no other pack. The packs it tunes, [`gc`](../gc) and [`bd`](../bd),
-each tier their own agents using the names defined here, so the three compose
-side by side and any of them can be swapped for another pack written the same
-way.
+- **Capability tiers:** four tier names that the other packs assign to their
+  agents, and the model each name means on Claude, Codex and Gemini. No agent
+  names a model, so the same packs run on any of the three providers.
+- **The mayor:** `house.mayor`, which triages incoming work and launches
+  builds.
+- **House rules:** instructions every agent gets, such as writing in plain
+  language.
+- **Maintenance orders:** one tells the mayor when a run finishes, and one
+  keeps Dolt backups from growing.
 
-No agent names a model. Agents select a capability tier, and each provider
-block here maps that tier to its own model, so the same packs run on Claude
-Code, Codex or Gemini without edits.
+It imports no other pack. [`gc`](../gc), [`bd`](../bd) and
+[`compound-engineering`](../compound-engineering) each set their own agents'
+tiers, using the names defined here.
 
 ## Install
 
-In your city's `pack.toml`:
+1. Add the imports to your city's `pack.toml`:
 
-```toml
-[imports.gc]
-source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
+   ```toml
+   [imports.gc]
+   source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
+   version = "0.13.0"
 
-[imports.bd]
-source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
+   [imports.bd]
+   source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
+   version = "0.13.0"
 
-[imports.house]
-source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-```
+   [imports.house]
+   source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
+   version = "0.13.0"
+   ```
 
-Then `gc import install`. Add rigs with `gc rig add <path>` and the worker
-agents attach to each one automatically.
+2. Run `gc import install`.
+3. Set your provider in `city.toml`, as described in
+   [What still belongs in your city.toml](#what-still-belongs-in-your-citytoml).
+4. Add each repository with `gc rig add <path>`. The worker agents attach to
+   each rig automatically.
 
-## Bindings
+## Use these import names
 
-A city-level binding becomes the visible prefix on every agent a pack
-contributes, so the keys above are not cosmetic:
+The import name becomes the prefix on every agent a pack adds, so these names
+matter:
 
-- `gc` is the key the public gascity pack is written against. Its README
-  installs it with `gc import add --name gc`, its skills surface as
+- **`gc`:** the public gascity pack is written against this name. Its README
+  installs it with `gc import add --name gc`, its skills appear as
   `gc.<skill>`, and `gc doctor` checks for it.
-- `bd` is the key gc init writes for its bundled beads pack.
-- `house` names this pack, so its mayor is `house.mayor`.
+- **`bd`:** the name `gc init` writes for its bundled beads pack.
+- **`house`:** this pack's own name, so its mayor is `house.mayor`.
 
 ## Capability tiers
 
-Four portable names replace hardcoded model ids. Each one names the kind of
-agent the tier is for, so a new agent is placed by asking what kind of agent it
-is, not how big a model it needs. Models are current as of 2026-11-21.
+Each agent picks a tier, and each provider maps the tier to one of its
+models. The tier names the kind of agent, so you place a new agent by asking
+what kind of agent it is, not how big a model it needs. Models are current as
+of 2026-11-21.
 
 | Tier | For agents that | Claude | Codex | Gemini |
 |---|---|---|---|---|
@@ -55,59 +65,66 @@ is, not how big a model it needs. Models are current as of 2026-11-21.
 | operator | run a defined procedure | claude-sonnet-5-5 | gpt-6.1-terra | gemini-3.8-flash |
 | custodian | keep things running unattended | claude-haiku-5-5 | gpt-6-luna | gemini-3.5-flash-lite |
 
-A principal is an agent whose output everything downstream implements and
-which runs rarely, typically once per build. Both conditions matter. The first
-makes its mistakes the most expensive in the pipeline, and the second keeps the
-top tier affordable.
+An agent with no tier set gets the provider default: `operator` at medium
+effort.
 
-Principals that work with a person in the loop run at medium effort rather than
-high. Top-tier models think longer per turn and take more initiative, which in
-a conversation means long pauses before each question and a tendency to wander
-past what was asked. Anthropic notes that lower effort on its top tier often
-beats prior models at their highest.
+### Who is a principal
 
-The names before 0.7.0, `frontier`, `deep`, `standard` and `light`, were
-removed in 0.10.0. A city patch that still uses one must be renamed to
-`principal`, `engineer`, `operator` or `custodian` respectively.
+A principal is an agent whose output everything downstream implements, and
+which runs rarely, typically once per build. Both conditions matter. The
+first makes its mistakes the most expensive in the pipeline. The second keeps
+the top tier affordable.
 
-OpenAI positions GPT-6.1 Terra for writing, visual understanding and computer
-use rather than coding. Terra needs Codex CLI 0.159.0 or later, and the
-principal and engineer tiers need Codex CLI 0.171.0 or later, the first release
-with GPT-6.2 Astra and Sol in its catalog.
+Principals that work with a person in the loop run at medium effort, not
+high. Top-tier models think longer per turn and take more initiative. In a
+conversation that means long pauses before each question, and a tendency to
+wander past what was asked. Anthropic notes that lower effort on its top tier
+often beats earlier models at their highest effort.
 
-Gemini maps only to models Gemini CLI documents. Google says Gemini CLI "has
-not been optimized for Gemini 4" and points Gemini 4 users to Antigravity CLI,
-and no Gemini CLI page confirms the Gemini 4 models work there. So no Gemini 4
-model is offered, not even as a passthrough value. Principal falls back to 3.1
-Pro, still a preview endpoint. This is worth revisiting once Gemini CLI
-documents Gemini 4.
+### Effort
 
-One asymmetry is worth knowing. On Gemini, engineer and operator resolve to the
-same model, and effort is inert there, so those two tiers behave identically.
-Under Gemini, moving an agent from operator to engineer changes nothing.
+Effort uses one set of levels on every provider: `low`, `medium`, `high`,
+`xhigh` and `max`.
 
-Each provider also offers the models its tiers use as passthrough choices, so
-a city can pin an exact model instead of a tier. Superseded and retired models
-are deliberately left out, so every listed model is one the tiers use today.
+| Provider | What effort does |
+|---|---|
+| Claude Code | Every level maps to a real setting. |
+| Codex | Every level maps to a real setting. Codex used to treat `max` as `xhigh`, but `max` is now a real level on every GPT-6 model. |
+| Gemini CLI | Nothing. Gemini CLI sets its thinking level only in `settings.json` model configs, not per run. The option is still declared, so a portable agent config loads under Gemini. |
 
-Effort shares one vocabulary: `low`, `medium`, `high`, `xhigh`, `max`. Every
-level maps to a real setting on Claude Code and Codex. Codex used to clamp
-`max` onto `xhigh`, but `max` is now a real level on every GPT-6 model.
+Codex also offers `ultra`, above `max`. These packs leave it out. Ultra splits
+the work across subagents rather than reasoning harder, Luna rejects it, and
+neither other provider has an equivalent, so an agent config set to `ultra`
+would break on the others.
 
-Codex also offers `ultra` above `max`, which this vocabulary does not expose.
-Ultra fans the work out to subagents rather than reasoning harder, Luna rejects
-it, and neither other provider has an equivalent, so a portable agent config set
-to `ultra` would break on the others.
+### Provider notes
 
-Gemini CLI has no per-invocation thinking control; its thinking level lives only
-in `settings.json` model configs. The effort option is declared but inert there.
-Declaring it anyway is deliberate, because it keeps a portable agent config
-from failing to load under Gemini.
+- **Codex CLI version:** the principal and engineer tiers need Codex CLI
+  0.171.0 or later, the first release with GPT-6.2 Astra and Sol. Operator,
+  GPT-6.1 Terra, needs 0.159.0 or later. OpenAI positions Terra for writing,
+  visual understanding and computer use rather than coding.
+- **Gemini 4 is not offered.** These packs use only models that Gemini CLI
+  documents. Google says Gemini CLI "has not been optimized for Gemini 4" and
+  points Gemini 4 users to Antigravity CLI, and no Gemini CLI page confirms the
+  Gemini 4 models work there. So principal falls back to 3.1 Pro, which is
+  still a preview. Revisit this once Gemini CLI documents Gemini 4.
+- **On Gemini, engineer and operator behave the same.** Both use the same
+  model, and effort does nothing there, so moving an agent between those two
+  tiers changes nothing under Gemini.
+- **No fast mode.** Codex now has a config-level Fast mode, but Claude Code and
+  Gemini CLI have no fast flag. A portable speed option would silently do
+  nothing on two of the three providers, so it stays out until all three
+  offer one.
 
-There is no speed or fast-mode option. Codex now has a config-level Fast mode,
-but Claude Code exposes no fast flag and Gemini CLI has none either. A portable
-speed option would silently do nothing on two of the three providers, so it is
-left out until they all give it a real surface.
+### Pin an exact model
+
+Each provider also offers the models its tiers use as choices of their own,
+so a city can pin an exact model instead of a tier. Only models the tiers use
+today are listed. Superseded and retired models are left out on purpose.
+
+The tier names before 0.7.0, `frontier`, `deep`, `standard` and `light`, were
+removed in 0.10.0. If a city patch still uses one, rename it to `principal`,
+`engineer`, `operator` or `custodian` respectively.
 
 ## What you get
 
@@ -131,63 +148,61 @@ left out until they all give it a real surface.
 | feature-refiner | gc | rig | operator | medium |
 | dog | bd | city | custodian | low |
 
-A city that adds the optional `compound-engineering` pack gets its 28 `ce-*`
-agents as well. They are tiered by the same rubric, and its
-[README](../compound-engineering/README.md) has the full table.
+A city that also imports `compound-engineering` gets its 28 `ce-*` agents
+too. They are tiered the same way, and
+[its README](../compound-engineering/README.md) has the full table.
 
-Anything unpatched falls through to the provider default of `operator` at
-medium effort.
+Why some agents sit where they do:
 
-The tier follows the kind of agent. A few placements are worth calling out:
-
-- **The requirements planner and design author are principals.** Each runs once
-  per build, and the whole build implements what they decide. The planner runs
-  at medium because it works with a person in the loop.
+- **The requirements planner and design author are principals.** Each runs
+  once per build, and the whole build implements what they decide. The planner
+  runs at medium effort because it works with a person in the loop.
 - **The mayor and the implementation worker stay engineers.** Both matter a
-  great deal, but they run continuously or once per work item, so the top
-  tier's price would land on the largest line items.
+  great deal, but one runs continuously and the other once per work item, so
+  the top tier's price would land on the largest costs.
 - **`gap-analyst` and `quality-judge` are engineers, not operators.** Finding
-  what is absent is harder than checking what is present, and the quality gate
-  fails on uncertainty.
-- **`review-synthesizer` is an engineer at medium effort.** It aggregates
+  what is missing is harder than checking what is there, and the quality gate
+  fails when it is unsure.
+- **`review-synthesizer` is an engineer at medium effort.** It combines
   verdicts the reviewers have already reasoned out.
 
 ## Plain language for documents people read
 
 Every agent is told to write documents people read in plain language, as
 ISO 24495-1:2023 (Plain language, Part 1: Governing principles and
-guidelines) defines it. The rule covers READMEs, runbooks, docs, decision
-records, setup and deploy guides, pull request descriptions, and interface or
-error text. It does not cover code comments or files that machines read, such
-as config and test fixtures. When an agent changes a document like this, it
-brings the parts it touches up to the standard.
+guidelines) defines it.
 
-The rule lives in one place, `template-fragments/plain-language.template.md`,
+- **Covered:** READMEs, runbooks, docs, decision records, setup and deploy
+  guides, pull request descriptions, and interface or error text.
+- **Not covered:** code comments, and files that machines read, such as config
+  and test fixtures.
+- **Existing documents:** when an agent changes one, it brings the parts it
+  touches up to the standard.
+
+The rule is written once, in `template-fragments/plain-language.template.md`,
 and reaches agents in two ways:
 
 | Agents | How they get it |
 |---|---|
 | the mayor | this pack's `[agent_defaults]` |
-| every agent in `gc`, `bd` and `compound-engineering` | `append_fragments` in its patch in that pack |
+| every agent in `gc`, `bd` and `compound-engineering` | `append_fragments` in that agent's patch in its pack |
 
-Two kinds of agent do not get it. The `gc.control-dispatcher` runs a script
-and has no prompt. gc's built-in `claude`, `codex` and `gemini` fallback
-workers cannot be patched from a pack, so a city that uses them needs its own
-`[agent_defaults] append_fragments = ["plain-language"]`.
+Two kinds of agent do not get it:
+
+- `gc.control-dispatcher` runs a script and has no prompt.
+- gc's built-in `claude`, `codex` and `gemini` fallback workers cannot be
+  patched from a pack. A city that uses them needs its own
+  `[agent_defaults] append_fragments = ["plain-language"]`.
 
 ## The mayor
 
-The mayor declares `scope = "city"`. Agents from a city-imported pack are
-expanded across every rig unless they say otherwise, and a city wants exactly
-one mayor.
+The mayor decides how work runs. Every piece of work, a single bug included,
+runs a full build: the build plans the work, does it, reviews it and opens a
+pull request. The mayor never uses `do-work` for real work, because
+`do-work` skips planning and review.
 
-The mayor also decides how work runs. Every piece of work, a single bug
-included, runs a full build that plans the work, does it, reviews it and opens
-a pull request. The mayor never uses `do-work` for real work, because it skips
-planning and review.
-
-Before launching, the mayor triages the bead to choose how broad the build
-should be:
+Before it launches a build, the mayor triages the bead to choose how broad
+the build should be:
 
 | Triage result | Build |
 |---|---|
@@ -195,33 +210,46 @@ should be:
 | Simple: well specified, localized, small blast radius | `build-basic` |
 | Unsure | `compound-build` |
 
-A city without compound-engineering runs `build-basic` for everything. The
-mayor records each decision on the bead, as `house.build` metadata and a
-`triage:` note with its reason, and launches the build to publish a pull
-request once its reviews pass. A workflow you name, or your own call that work
-is simple or complex, always wins.
+- A city without compound-engineering runs `build-basic` for everything.
+- The mayor records each decision on the bead, as `house.build` metadata and a
+  `triage:` note with its reason.
+- Each build publishes a pull request once its reviews pass.
+- A workflow you name, or your own call that work is simple or complex,
+  always wins.
+
+The mayor declares `scope = "city"`. Agents from a city-level import are
+copied to every rig unless they say otherwise, and a city wants exactly one
+mayor.
 
 ### Workflow notices
 
-Gas City records a run's result on its workflow root bead and tells no one.
-The `notify-mayor-on-workflow-result` order closes that gap. Every two minutes
-it reads each rig's top-level workflow runs and mails the mayor, with
-`--notify` so a stopped mayor is woken, when:
+Gas City records a run's result on its workflow root bead, but tells no one.
+The `notify-mayor-on-workflow-result` order fills that gap. Every two minutes
+it checks each rig's top-level workflow runs. It mails the mayor, with
+`--notify` so that a stopped mayor wakes up, when:
 
-- a run finishes, whatever its outcome, or
-- a run's plan or code review lands on a status other than approved while the
-  run is still going. A build does not stop when a review loop runs out of
+- a run finishes, whatever its outcome; or
+- a run's plan or code review ends on a status other than approved while the
+  run is still going. A build keeps going when a review loop runs out of
   rounds, so this is the early warning.
 
-Each notice is sent once. Its subject leads with the review verdict rather
-than `gc.outcome`, which can read `fail` for a run whose reviews all approved.
-The body gives the run, its source bead, each review's status and rounds,
-the publish status and the pull request link. The mayor decides what to do.
+What a notice contains:
 
-The order runs with no agent. On its first run it records every existing
-run as already seen and sends nothing, so installing it does not replay
-history. A failed send is not recorded and is retried on the next run. It
-reads these optional environment variables:
+- **Subject:** the review verdict. It does not use `gc.outcome`, which can read
+  `fail` for a run whose reviews all approved.
+- **Body:** the run, its source bead, each review's status and rounds, the
+  publish status and the pull request link.
+
+The mayor decides what to do with it. Each notice is sent once.
+
+How the order behaves:
+
+- It runs with no agent.
+- On its first run it records every existing run as already seen and sends
+  nothing, so installing it does not replay history.
+- A send that fails is not recorded, so it is retried on the next run.
+
+Optional environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -229,43 +257,46 @@ reads these optional environment variables:
 | `GC_WORKFLOW_NOTICE_LOOKBACK` | `6` | hours of closed runs to consider |
 | `GC_WORKFLOW_NOTICE_DRY_RUN` | `0` | `1` prints the notices instead of sending them |
 
-To preview what it would send, without touching its state, run from the city
-root:
+To preview what it would send, without changing its state:
 
-    GC_WORKFLOW_NOTICE_DRY_RUN=1 GC_PACK_STATE_DIR=$(mktemp -d) \
-      bash <house pack>/assets/scripts/notify-mayor-on-workflow-result.sh
+1. Make an empty state directory, and in it create
+   `notify-mayor-on-workflow-result-state.json` containing `{"runs":{}}`.
+   Without that file the script only records the current runs and prints
+   nothing.
+2. From the city root, run:
 
-With an empty state directory the script seeds and prints nothing, so put
-`{"runs":{}}` in `notify-mayor-on-workflow-result-state.json` there first to
-see every run in the lookback window.
+   ```bash
+   GC_WORKFLOW_NOTICE_DRY_RUN=1 GC_PACK_STATE_DIR=<that directory> \
+     bash <house pack>/assets/scripts/notify-mayor-on-workflow-result.sh
+   ```
+
+   It prints a notice for every run in the lookback window.
 
 ## Keeping Dolt backups from growing
 
-The `bd` pack's `mol-dog-backup` order backs up every bead store every few
-hours into a mirror under `<city>/.dolt-backup/<database>`. Each sync only
-adds files to that mirror. When the live database is compacted, the history
-it drops stays in the backup for good, and because the backup's manifest still
-lists those files, Dolt's own `--prune-with-grace-period` cannot remove them.
-On cilador-city the city backup had reached 7.0 GB for a database whose fresh
-backup is 355 MB, and was growing by about 2.5 GB a month.
+The `rebuild-dolt-backups` order replaces each bead store's Dolt backup with a
+fresh, checked copy once a week, so the backups stop growing.
 
-The `rebuild-dolt-backups` order fixes that once a week. For each bead store
-whose backup is a `file://` directory it:
+For each bead store whose backup is a `file://` directory, it:
 
 1. syncs the live database into a new directory next to the backup;
-2. checks the new copy: it must restore, pass `dolt fsck`, read its issues
+2. checks the new copy: it must restore, pass `dolt fsck` and read its issues
    table, and its latest commit must exist in the live database's history;
-3. only then swaps it in and deletes the old backup.
+3. only then swaps the new copy in and deletes the old backup.
 
-If any step fails, the old backup stays where it was (and `mol-dog-backup`
-keeps updating it), the partial copy is deleted, and the mayor is mailed. A
-store with no backup yet, or with a backup that is not `file://`, is skipped.
-The order shares `mol-dog-backup`'s lock, so the two never write a backup at
-the same time, and it cleans up after an interrupted run before it starts.
+If any step fails, the old backup stays where it was, and `mol-dog-backup`
+keeps updating it. The partial copy is deleted and the mayor is mailed.
 
-It runs on a 7-day cooldown, so it also runs soon after you install it, and a
-week missed while the city was stopped is made up at the next start. It runs
-with no agent. Optional environment variables:
+- **Skipped:** a store with no backup yet, or with a backup that is not
+  `file://`.
+- **Schedule:** a 7-day cooldown. It runs soon after you install it, and a
+  week missed while the city was stopped is made up at the next start.
+- **Safe alongside the regular backup:** it shares `mol-dog-backup`'s lock, so
+  the two never write a backup at the same time. It also cleans up after an
+  interrupted run before it starts.
+- **No agent:** it runs as a script.
+
+Optional environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -274,41 +305,48 @@ with no agent. Optional environment variables:
 | `GC_BACKUP_REBUILD_LOCK_WAIT_SECS` | `900` | how long to wait for the backup lock |
 | `GC_BACKUP_REBUILD_NOTIFY_TO` | the session whose template is `<binding>.mayor` | who is mailed on failure |
 
-The full sync goes through the `dolt` client rather than `gc bd`, because
-`bd`'s connection gives up on a query after about half a minute and a large
-database takes longer. It connects as the `bd` pack's own scripts do:
-`GC_DOLT_HOST`, `GC_DOLT_PORT`, `GC_DOLT_USER` and `GC_DOLT_PASSWORD`, with
-the port read from `.gc/runtime/packs/dolt/dolt-state.json` when unset.
+To preview it, run this from the city root:
 
-To preview it from the city root:
-
-    GC_BACKUP_REBUILD_DRY_RUN=1 GC_CITY_PATH=$PWD \
-      bash <house pack>/assets/scripts/rebuild-dolt-backups.sh
+```bash
+GC_BACKUP_REBUILD_DRY_RUN=1 GC_CITY_PATH=$PWD \
+  bash <house pack>/assets/scripts/rebuild-dolt-backups.sh
+```
 
 To run it now: `gc order run rebuild-dolt-backups`.
 
+### Why the backups grow
+
+The `bd` pack's `mol-dog-backup` order backs up every bead store every few
+hours, into a mirror under `<city>/.dolt-backup/<database>`. Each sync only
+adds files to the mirror. When the live database is compacted, the history it
+drops stays in the backup for good. The backup's manifest still lists those
+files, so Dolt's own `--prune-with-grace-period` cannot remove them. On
+cilador-city the city backup had reached 7.0 GB for a database whose fresh
+backup is 355 MB, and it was growing by about 2.5 GB a month.
+
+### How it connects to Dolt
+
+The full sync uses the `dolt` client rather than `gc bd`, because `bd`'s
+connection gives up on a query after about half a minute, and a large
+database takes longer. It connects the way the `bd` pack's own scripts do,
+with `GC_DOLT_HOST`, `GC_DOLT_PORT`, `GC_DOLT_USER` and `GC_DOLT_PASSWORD`.
+When `GC_DOLT_PORT` is not set, it reads the port from
+`.gc/runtime/packs/dolt/dolt-state.json`.
+
 ## What still belongs in your city.toml
 
-Two things are city-only by schema, and a pack declaring them fails to load.
+Two settings can only be set in a city, and a pack that declares them fails to
+load:
 
-- **Your rig blocks.** Which repositories the city works on is inherently
-  per-city. `gc rig add <path>` writes these for you.
-- **`[workspace] provider`.** Set `provider = "claude"` in your `city.toml`.
+- **Your rig blocks.** Which repositories the city works on is specific to
+  each city. `gc rig add <path>` writes them for you.
+- **`[workspace] provider`.** Set it in your `city.toml`, for example
+  `provider = "claude"`.
 
-## Overriding one agent from your city.toml
+## Change one agent from your city.toml
 
 The tiers here are defaults. To change one agent for your city, patch it from
-`city.toml`. Two details matter, and both are easy to get wrong.
-
-Name the agent with its **import binding**. City-level patches match on the
-binding-qualified name, so it is `gc.implementation-worker`, not
-`implementation-worker`. This differs from `[[rigs.patches]]` entries, which
-match the bare name within their own pack.
-
-Scope it with **`dir`**, not `rig`. Both name the rig, but `rig` is the newer
-key and gascity 1.4.1 does not understand it. On that release a `rig` key is
-ignored, the patch falls back to city scope, and it fails with "agent not
-found in merged config" rather than telling you the key was the problem.
+`city.toml`:
 
 ```toml
 [[patches.agent]]
@@ -317,15 +355,27 @@ name = "gc.implementation-worker"
 option_defaults = { model = "principal", effort = "high" }
 ```
 
-A patch with no `dir` targets the city-scoped copy, which is what you want for
-`house.mayor` or `bd.dog`.
+Two details are easy to get wrong:
+
+- **Use the full name, with the import name in front.** City-level patches
+  match on that name, so write `gc.implementation-worker`, not
+  `implementation-worker`. `[[rigs.patches]]` entries are different: they match
+  the bare name within their own pack.
+- **Name the rig with `dir`, not `rig`.** Both keys name the rig, but `rig` is
+  newer and gascity 1.4.1 does not understand it. On that release a `rig` key
+  is ignored, the patch falls back to city scope, and it fails with "agent not
+  found in merged config" without saying the key was the problem.
+
+A patch with no `dir` changes the city-level copy of an agent, which is what
+you want for `house.mayor` or `bd.dog`.
 
 ## If your rig has a single working tree
 
-The `gc` pack does not serialize implementation workers, because a rig using
-per-session worktrees would get nothing but a bottleneck from it. If your rig
-is one checkout that every session shares, add this to your `city.toml` so
-concurrent workers cannot stomp each other's edits and git index:
+The `gc` pack does not limit how many implementation workers run at once,
+because a rig that gives each session its own worktree would only be slowed
+down by that limit. If your rig is one checkout that every session shares,
+add this to your `city.toml` so that workers running at the same time cannot
+overwrite each other's edits and git index:
 
 ```toml
 [[patches.agent]]
