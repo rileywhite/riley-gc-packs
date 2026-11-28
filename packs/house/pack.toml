@@ -24,9 +24,19 @@
 
 [pack]
 name = "house"
-version = "0.12.0"
+version = "0.13.0"
 schema = 2
 description = "House style for a Gas City: provider-agnostic capability tiers and a mayor."
+
+# ── house rules ────────────────────────────────────────────────────────
+# plain-language (template-fragments/) tells an agent that documents people
+# read follow ISO 24495-1 plain language. A pack's [agent_defaults] reaches
+# only the agents that pack defines, so this one gives it to the mayor, and
+# the gc, bd and compound-engineering packs add it in each agent's patch.
+# gc's built-in claude, codex and gemini fallback workers cannot be patched
+# from a pack, so they do not get it.
+[agent_defaults]
+append_fragments = ["plain-language"]
 
 # ── capability tiers ───────────────────────────────────────────────────
 # Four portable names, mapped per provider below. Each names the kind of agent
