@@ -1,39 +1,46 @@
 # bd
 
-gc's bundled [bd](https://github.com/gastownhall/gascity/tree/main/examples/bd)
-pack (beads on Dolt, with its dolt maintenance agents and orders), with a
-capability tier and effort for every agent it defines.
+This pack gives a city gc's bundled
+[bd](https://github.com/gastownhall/gascity/tree/main/examples/bd) pack: beads
+on Dolt, with its Dolt maintenance agent and orders. Its agent gets a tier, an
+effort level and the house rules.
 
-This pack defines no tiers of its own. It selects from the vocabulary in
-[`house`](../house), so compose the two together.
+It defines no tiers of its own. The tier names come from
+[`house`](../house), so import the two together, along with [`gc`](../gc).
 
 ## Install
 
-In your city's `pack.toml`, next to `gc` and `house`:
+Add this to your city's `pack.toml`, next to `gc` and `house`, then run
+`gc import install`:
 
 ```toml
 [imports.bd]
 source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
+version = "0.14.0"
 ```
 
-Bind it as `bd`, the key gc init writes for the bundled pack. gc requires the
-bd pack to be reachable in any city whose beads provider is bd, and this
-import satisfies that. Its maintenance agent comes out as `bd.dog`.
-
-The pack is named `bd-tiered`, not `bd`. `gc doctor` treats any pack named
-`bd` outside the pack cache as a user override of the builtin bd pack, and
-fails the city unless `dolt` is overridden too.
-
-## What it inherits
-
-| Import | Source | Pin |
-|---|---|---|
-| `bd` | gascity `examples/bd` | `2e643dc`, the pin gc 1.5.1 bundles |
-
-Move a pin with `gc import upgrade`, not by hand.
+- **Use the import name `bd`.** It is the name `gc init` writes for the
+  bundled pack. gc requires the bd pack in any city that keeps its beads in
+  bd, and this import meets that requirement. The maintenance agent appears as
+  `bd.dog`.
+- **The pack itself is named `bd-tiered`, not `bd`.** `gc doctor` treats any
+  pack named `bd` outside the pack cache as your own replacement for the
+  built-in bd pack, and fails the city unless `dolt` is replaced too.
 
 ## Tiers
 
 | Agent | Scope | Tier | Effort |
 |---|---|---|---|
 | dog | city | custodian | low |
+
+`bd.dog` also gets the house pack's plain-language rule.
+
+## What it inherits
+
+This section is for whoever maintains the pin.
+
+| Import | Source | Pin |
+|---|---|---|
+| `bd` | gascity `examples/bd` | `2e643dc`, the commit gc 1.5.1 bundles |
+
+Move a pin with `gc import upgrade`, not by hand.
