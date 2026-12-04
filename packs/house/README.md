@@ -104,10 +104,11 @@ would break on the others.
   GPT-6.1 Terra, needs 0.159.0 or later. OpenAI positions Terra for writing,
   visual understanding and computer use rather than coding.
 - **Gemini 4 is not offered.** These packs use only models that Gemini CLI
-  documents. Google says Gemini CLI "has not been optimized for Gemini 4" and
-  points Gemini 4 users to Antigravity CLI, and no Gemini CLI page confirms the
-  Gemini 4 models work there. So principal falls back to 3.1 Pro, which is
-  still a preview. Revisit this once Gemini CLI documents Gemini 4.
+  documents, and it documents no Gemini 4 model. Its changelog says it "has
+  not been optimized for Gemini 4 Argon" and points users to Antigravity.
+  Google has since deprecated Argon in favour of Gemini 4 Carbon, which Gemini
+  CLI does not document either. So principal falls back to 3.1 Pro, which is
+  still a preview. Revisit this once Gemini CLI documents a Gemini 4 model.
 - **On Gemini, engineer and operator behave the same.** Both use the same
   model, and effort does nothing there, so moving an agent between those two
   tiers changes nothing under Gemini.

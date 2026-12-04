@@ -64,12 +64,12 @@ append_fragments = ["plain-language"]
 # Terra needs Codex CLI 0.159.0 or later; principal and engineer need 0.171.0
 # or later, the first release with GPT-6.2 Astra and Sol in its catalog.
 #
-# Gemini maps only to models Gemini CLI documents. Google says Gemini CLI "has
-# not been optimized for Gemini 4" and points Gemini 4 users to Antigravity
-# CLI, and no Gemini CLI page confirms the Gemini 4 models work there. So no
-# Gemini 4 model is offered, not even as a passthrough value. Principal falls
-# back to 3.1 Pro, still a preview endpoint. Revisit when Gemini CLI documents
-# Gemini 4.
+# Gemini maps only to models Gemini CLI documents. Its changelog says it "has
+# not been optimized for Gemini 4 Argon" and points users to Antigravity.
+# Argon is now deprecated in favour of Gemini 4 Carbon, and Gemini CLI
+# documents no Gemini 4 model (Carbon, Neon or Hydrogen). So no Gemini 4 model
+# is offered, not even as a passthrough value. Principal falls back to 3.1 Pro,
+# still a preview endpoint. Revisit when Gemini CLI documents a Gemini 4 model.
 #
 # NOTE the asymmetry: on Gemini, engineer and operator resolve to the same
 # model AND effort is inert there, so those two tiers behave identically.
