@@ -16,7 +16,7 @@ Add this to your city's `pack.toml`, next to `bd` and `house`, then run
 ```toml
 [imports.gc]
 source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-version = "0.15.0"
+version = "0.16.0"
 ```
 
 - **Use the import name `gc`.** The upstream gascity pack is written against
@@ -41,8 +41,8 @@ This section is for whoever maintains the pins.
 
 | Import | Source | Pin |
 |---|---|---|
-| `gc` | gascity-packs `gascity`, from the rileywhite fork | `b7318e5` |
-| `roles` | gascity-packs `gascity/roles`, from the rileywhite fork | `b7318e5` |
+| `gc` | gascity-packs `gascity`, from the rileywhite fork | `4520e9f` |
+| `roles` | gascity-packs `gascity/roles`, from the rileywhite fork | `4520e9f` |
 | `core` | gascity `internal/bootstrap/packs/core` | `2e643dc`, the commit gc 1.5.1 bundles |
 
 Move a pin with `gc import upgrade`, not by hand.
@@ -51,13 +51,23 @@ Move a pin with `gc import upgrade`, not by hand.
 
 The fork,
 [rileywhite/gascity-packs](https://github.com/rileywhite/gascity-packs), is at
-`b7318e5`: upstream main `0f07496` plus one commit that fixes where
-compound-engineering finds its check scripts. That commit does not touch
-`gascity/`, so gascity and its roles match upstream `0f07496` exactly.
+`4520e9f`: upstream main `0f07496` plus two fixes.
+
+| Fix | Upstream issue | Changes in `gascity/` |
+|---|---|---|
+| compound-engineering finds its check scripts in the gascity pack | [gascity-packs#675](https://github.com/gastownhall/gascity-packs/issues/675) | none |
+| The implementation-review gate works on macOS Bash 3.2 | [gascity-packs#521](https://github.com/gastownhall/gascity-packs/issues/521) | `assets/scripts/checks/implementation-review-approved.sh` |
+
+Apart from that one script, gascity and its roles match upstream `0f07496`.
+
+The fork's
+[ERRATA.md](https://github.com/rileywhite/gascity-packs/blob/compound-check-asset-paths/ERRATA.md)
+tracks why each fix exists, which upstream pull request would replace it, and
+how to drop it. Move back to upstream when it lists no fixes.
 
 The compound-engineering pack uses the same fork, so the city has only one
 copy of gascity. Its [Upstream fix](../compound-engineering#upstream-fix)
-section says when to move back to upstream.
+section has the steps for moving back.
 
 ### Why the pin is newer than gascity 0.1.6
 

@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.15.0"
+   version = "0.16.0"
    ```
 
 2. Run `gc import install`.
@@ -122,7 +122,7 @@ This section is for whoever maintains the pins.
 
 Upstream compound-engineering imports gascity itself, by a relative path, so
 its gascity is whatever commit this pack pins. That pin matches the gascity
-commit in the `gc` pack (`b7318e5` on the fork), so the city has only one
+commit in the `gc` pack (`4520e9f` on the fork), so the city has only one
 gascity. **Always move the `gc` and `compound-engineering` pins together.**
 
 The compound formulas also send work to five of gc's worker roles:
@@ -187,12 +187,24 @@ against the old form.
 | | |
 |---|---|
 | Fork | [rileywhite/gascity-packs](https://github.com/rileywhite/gascity-packs), branch `compound-check-asset-paths` |
-| Commit | `b7318e5`: upstream main `0f07496` plus the fix. It touches only `compound-engineering/` and `tests/`. |
+| Commit | `4520e9f`: upstream main `0f07496` plus this fix (`b7318e5`, which touches only `compound-engineering/` and `tests/`) and one gascity fix (below) |
 | Pinned by | this pack's `compound-engineering` import, and the `gc` pack's `gc` and `roles` imports |
-| Upstream work | No upstream PR from this fork yet. Related upstream: [gascity-packs#149](https://github.com/gastownhall/gascity-packs/pull/149) (a draft of the same change across every pack, in conflict since August) and [#169](https://github.com/gastownhall/gascity-packs/pull/169) (gascity only) |
+| Upstream work | Issue [gascity-packs#675](https://github.com/gastownhall/gascity-packs/issues/675), fixed by [#676](https://github.com/gastownhall/gascity-packs/pull/676) (open). Related: [#149](https://github.com/gastownhall/gascity-packs/pull/149) (a draft of the same change across every pack, in conflict since August) and [#169](https://github.com/gastownhall/gascity-packs/pull/169) (gascity only) |
+| Tracked in | the fork's [ERRATA.md](https://github.com/rileywhite/gascity-packs/blob/compound-check-asset-paths/ERRATA.md) |
 
-**When upstream has the fix**, meaning a gascity-packs commit whose
-`compound-engineering/formulas` contain no `.gc/scripts/checks`:
+**The other fork fix.** The fork also carries upstream PR
+[#445](https://github.com/gastownhall/gascity-packs/pull/445), which lets
+gascity's implementation-review gate run on macOS Bash 3.2
+([#521](https://github.com/gastownhall/gascity-packs/issues/521)). It changes
+one gascity script and nothing in compound-engineering. ERRATA.md says when to
+drop it.
+
+**When upstream has a fix**, drop that fix from the fork as ERRATA.md
+describes, then move all three pins to the new fork commit together.
+
+**When ERRATA.md lists no fixes**, meaning a gascity-packs commit whose
+`compound-engineering/formulas` contain no `.gc/scripts/checks` and whose
+implementation-review gate runs on Bash 3.2:
 
 1. Point all three imports back at
    `https://github.com/gastownhall/gascity-packs/tree/main/...` with
