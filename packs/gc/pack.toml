@@ -21,7 +21,7 @@
 
 [pack]
 name = "gc-tiered"
-version = "0.16.0"
+version = "0.17.0"
 schema = 2
 description = "The public gascity pack, its worker roles and gc core, with a capability tier for every agent."
 
@@ -29,13 +29,16 @@ description = "The public gascity pack, its worker roles and gc core, with a cap
 # Move a pin with `gc import upgrade`, not by hand.
 #
 # gascity and its roles come from rileywhite/gascity-packs, a fork pinned to
-# 4520e9f: upstream main 0f07496 plus two fixes. The fork's ERRATA.md lists
+# 703d989: upstream main 0f07496 plus three fixes. The fork's ERRATA.md lists
 # each fix with its upstream issue and says when to drop it.
 #   - compound-engineering's check gates use the layer-resolved script path
 #     (gascity-packs#675). Touches only compound-engineering/ and tests/.
 #   - gascity's implementation-review gate no longer needs Bash 4, so it
 #     works on macOS Bash 3.2 (gascity-packs#521, fix from #445). Changes only
 #     gascity/assets/scripts/checks/implementation-review-approved.sh.
+#   - a compound-engineering conditional review gate force-closes the
+#     reviewer it skips, so the round keeps synthesis (gascity-packs#686).
+#     Touches only compound-engineering/.
 # Apart from that one script, gascity and its roles match upstream 0f07496.
 # Return to upstream once ERRATA.md lists no fixes.
 #
@@ -52,11 +55,11 @@ description = "The public gascity pack, its worker roles and gc core, with a cap
 
 [imports.gc]
 source = "https://github.com/rileywhite/gascity-packs/tree/compound-check-asset-paths/gascity"
-version = "sha:4520e9f4b4f347081e4259df04662489cf53a73d"
+version = "sha:703d989bdd63a33729ee42675c45c78b059ae1ed"
 
 [imports.roles]
 source = "https://github.com/rileywhite/gascity-packs/tree/compound-check-asset-paths/gascity/roles"
-version = "sha:4520e9f4b4f347081e4259df04662489cf53a73d"
+version = "sha:703d989bdd63a33729ee42675c45c78b059ae1ed"
 
 # gc's own builtin pack, at the commit gc 1.5.1 bundles and writes on init.
 [imports.core]
