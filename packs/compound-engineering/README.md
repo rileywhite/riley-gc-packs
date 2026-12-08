@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.14.0"
+   version = "0.15.0"
    ```
 
 2. Run `gc import install`.
@@ -131,6 +131,38 @@ The compound formulas also send work to five of gc's worker roles:
 but none of its agents, so those roles come only from the `gc` pack, with its
 tiers. A test city confirmed that each route lands on exactly one agent, with
 the `gc` pack's tier and effort.
+
+## Plan-review context workaround
+
+This section is for whoever maintains the pack.
+
+**The problem.** Three plan reviewers, `ce-coherence-reviewer`,
+`ce-feasibility-reviewer` and `ce-scope-guardian-reviewer`, calibrate their
+review from two values in a `<review-context>` block:
+
+- `Document type:`, which is `requirements` or `plan`;
+- `Origin:`, the plan's `origin:` frontmatter, or `none`.
+
+In Every Inc.'s plugin, the step that launches the reviewers writes that
+block. Upstream compound-engineering's plan-review setup step does not, so the
+reviewers start without either value. Reported upstream as
+[gastownhall/gascity-packs#685](https://github.com/gastownhall/gascity-packs/issues/685).
+
+**The workaround.** This pack appends its `ce-plan-review-context` fragment
+(in `template-fragments/`) to those three reviewers. During plan review it
+tells them to use `Document type: plan`, and to read `Origin:` from the plan's
+`origin:` frontmatter. If the context file ever does contain the block, they
+use the block instead. The fragment applies only to plan review, because
+`ce-coherence-reviewer` also runs the gap-analysis lane in code review.
+
+**When upstream fixes #685:**
+
+1. Check that the fixed setup step writes both values into the plan-review
+   context file.
+2. Remove `ce-plan-review-context` from the three patches in `pack.toml`, and
+   delete the fragment file and the note above those patches.
+3. Remove this section. Bump every pack's version together and tag the
+   release.
 
 ## Upstream fix
 

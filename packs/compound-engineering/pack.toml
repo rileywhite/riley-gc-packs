@@ -22,7 +22,7 @@
 
 [pack]
 name = "compound-engineering-tiered"
-version = "0.14.0"
+version = "0.15.0"
 schema = 2
 description = "Compound Engineering as a Gas City build factory, with a capability tier for every agent."
 
@@ -53,6 +53,14 @@ version = "sha:b7318e50985a07ffce376abd183a2b5ccdeef82e"
 #
 # Every agent patch below also appends the house pack's plain-language
 # fragment, so documents people read follow ISO 24495-1 plain language.
+#
+# The coherence, feasibility and scope plan reviewers also get this pack's
+# ce-plan-review-context fragment (template-fragments/). Their personas read
+# `Document type:` and `Origin:` from a <review-context> block that upstream's
+# plan-review setup step never writes (gastownhall/gascity-packs#685). The
+# fragment supplies both values during plan review only, since the coherence
+# reviewer also runs code review's gap-analysis lane. Remove it, and its three
+# patch entries, once #685 is fixed.
 
 # ── principals ─────────────────────────────────────────────────────────
 # These decide what gets built and how it is shaped. A weak requirement or
@@ -89,17 +97,17 @@ append_fragments = ["plain-language"]
 [[patches.agent]]
 name = "ce-coherence-reviewer"
 option_defaults = { model = "engineer", effort = "high" }
-append_fragments = ["plain-language"]
+append_fragments = ["plain-language", "ce-plan-review-context"]
 
 [[patches.agent]]
 name = "ce-feasibility-reviewer"
 option_defaults = { model = "engineer", effort = "high" }
-append_fragments = ["plain-language"]
+append_fragments = ["plain-language", "ce-plan-review-context"]
 
 [[patches.agent]]
 name = "ce-scope-guardian-reviewer"
 option_defaults = { model = "engineer", effort = "high" }
-append_fragments = ["plain-language"]
+append_fragments = ["plain-language", "ce-plan-review-context"]
 
 # ── engineers: implementation ──────────────────────────────────────────
 # Writes each drained item and applies review fixes: the counterpart of gc's
