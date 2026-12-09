@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.17.0"
+   version = "0.18.0"
    ```
 
 2. Run `gc import install`.
@@ -122,7 +122,7 @@ This section is for whoever maintains the pins.
 
 Upstream compound-engineering imports gascity itself, by a relative path, so
 its gascity is whatever commit this pack pins. That pin matches the gascity
-commit in the `gc` pack (`703d989` on the fork), so the city has only one
+commit in the `gc` pack (`af2c0ce` on the fork), so the city has only one
 gascity. **Always move the `gc` and `compound-engineering` pins together.**
 
 The compound formulas also send work to five of gc's worker roles:
@@ -186,11 +186,11 @@ against the old form.
 
 | | |
 |---|---|
-| Fork | [rileywhite/gascity-packs](https://github.com/rileywhite/gascity-packs), branch `compound-check-asset-paths` |
-| Commit | `703d989`: upstream main `0f07496` plus this fix (`b7318e5`, which touches only `compound-engineering/` and `tests/`) and two more (below) |
+| Fork | [rileywhite/gascity-packs](https://github.com/rileywhite/gascity-packs), branch `fork-fixes` (called `compound-check-asset-paths` before 0.18.0) |
+| Commit | `af2c0ce`: upstream main `0f07496` plus this fix (`b7318e5`, which touches only `compound-engineering/` and `tests/`) and three more (below) |
 | Pinned by | this pack's `compound-engineering` import, and the `gc` pack's `gc` and `roles` imports |
 | Upstream work | Issue [gascity-packs#675](https://github.com/gastownhall/gascity-packs/issues/675), fixed by [#676](https://github.com/gastownhall/gascity-packs/pull/676) (open). Related: [#149](https://github.com/gastownhall/gascity-packs/pull/149) (a draft of the same change across every pack, in conflict since August) and [#169](https://github.com/gastownhall/gascity-packs/pull/169) (gascity only) |
-| Tracked in | the fork's [ERRATA.md](https://github.com/rileywhite/gascity-packs/blob/compound-check-asset-paths/ERRATA.md) |
+| Tracked in | the fork's [ERRATA.md](https://github.com/rileywhite/gascity-packs/blob/fork-fixes/ERRATA.md) |
 
 **The other fork fixes.** ERRATA.md says when to drop each one.
 
@@ -208,14 +208,23 @@ against the old form.
   ([#686](https://github.com/gastownhall/gascity-packs/issues/686), no
   upstream fix yet). It changes the gate prompt and the
   `ce-code-review-selector` prompt.
+- **One commit per review round.** Setup and reviewer selection now run at
+  the start of every code-review round instead of once before the loop. Each
+  round pins the worktree's commit (`gc.build.code_review_head`), every lane
+  records the commit it reviewed, and synthesis won't approve a round whose
+  lanes reviewed different commits. Before this, rounds after a fix read a
+  context naming the old commit and kept round 1's reviewer selection
+  ([#687](https://github.com/gastownhall/gascity-packs/issues/687), no
+  upstream fix yet). Each later round adds a setup session and a selector
+  session.
 
 **When upstream has a fix**, drop that fix from the fork as ERRATA.md
 describes, then move all three pins to the new fork commit together.
 
 **When ERRATA.md lists no fixes**, meaning a gascity-packs commit whose
 `compound-engineering/formulas` contain no `.gc/scripts/checks`, whose
-implementation-review gate runs on Bash 3.2, and whose conditional gates can
-skip a reviewer:
+implementation-review gate runs on Bash 3.2, whose conditional gates can
+skip a reviewer, and whose code-review rounds each review the current commit:
 
 1. Point all three imports back at
    `https://github.com/gastownhall/gascity-packs/tree/main/...` with

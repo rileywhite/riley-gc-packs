@@ -22,15 +22,15 @@
 
 [pack]
 name = "compound-engineering-tiered"
-version = "0.17.0"
+version = "0.18.0"
 schema = 2
 description = "Compound Engineering as a Gas City build factory, with a capability tier for every agent."
 
 # ── inherited pack ─────────────────────────────────────────────────────
 # Move the pin with `gc import upgrade`, not by hand.
 #
-# Pinned to rileywhite/gascity-packs 703d989, the same commit as the gascity
-# import in the `gc` pack: upstream main 0f07496 plus three fixes, listed in the
+# Pinned to rileywhite/gascity-packs af2c0ce, the same commit as the gascity
+# import in the `gc` pack: upstream main 0f07496 plus four fixes, listed in the
 # fork's ERRATA.md. The first: upstream's compound formulas
 # point their check gates at `.gc/scripts/checks/`, which nothing populates in
 # a running city, so the review and plan-review loops are quarantined with
@@ -40,8 +40,10 @@ description = "Compound Engineering as a Gas City build factory, with a capabili
 # implementation-review gate run on Bash 3.2 (gascity-packs#521). The third
 # makes a conditional code-review gate force-close the reviewer it skips,
 # because an unforced close of that still-blocked reviewer is refused and the
-# round loses synthesis (gascity-packs#686). Return to upstream once
-# ERRATA.md lists no fixes; see README.md, "Upstream fix".
+# round loses synthesis (gascity-packs#686). The fourth makes each
+# code-review round prepare its own context, pinned to the current commit,
+# and reselect conditional reviewers (gascity-packs#687). Return to upstream
+# once ERRATA.md lists no fixes; see README.md, "Upstream fix".
 #
 # Upstream compound-engineering imports gascity itself, by a relative path, so
 # its gascity resolves at whatever commit this pin names. Sharing the commit
@@ -49,8 +51,8 @@ description = "Compound Engineering as a Gas City build factory, with a capabili
 # gascity pins together.
 
 [imports.compound-engineering]
-source = "https://github.com/rileywhite/gascity-packs/tree/compound-check-asset-paths/compound-engineering"
-version = "sha:703d989bdd63a33729ee42675c45c78b059ae1ed"
+source = "https://github.com/rileywhite/gascity-packs/tree/fork-fixes/compound-engineering"
+version = "sha:af2c0ce0ac2c415a1ad25c807bf40be43f160ad2"
 
 # ── agent tiers ────────────────────────────────────────────────────────
 # Each tier names a kind of agent (see the `house` pack): operators run
