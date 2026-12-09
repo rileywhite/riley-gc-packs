@@ -21,7 +21,7 @@
 
 [pack]
 name = "gc-tiered"
-version = "0.17.0"
+version = "0.18.0"
 schema = 2
 description = "The public gascity pack, its worker roles and gc core, with a capability tier for every agent."
 
@@ -29,7 +29,7 @@ description = "The public gascity pack, its worker roles and gc core, with a cap
 # Move a pin with `gc import upgrade`, not by hand.
 #
 # gascity and its roles come from rileywhite/gascity-packs, a fork pinned to
-# 703d989: upstream main 0f07496 plus three fixes. The fork's ERRATA.md lists
+# af2c0ce: upstream main 0f07496 plus four fixes. The fork's ERRATA.md lists
 # each fix with its upstream issue and says when to drop it.
 #   - compound-engineering's check gates use the layer-resolved script path
 #     (gascity-packs#675). Touches only compound-engineering/ and tests/.
@@ -39,6 +39,9 @@ description = "The public gascity pack, its worker roles and gc core, with a cap
 #   - a compound-engineering conditional review gate force-closes the
 #     reviewer it skips, so the round keeps synthesis (gascity-packs#686).
 #     Touches only compound-engineering/.
+#   - each compound-engineering code-review round prepares its own context,
+#     pinned to the current commit, and reselects reviewers
+#     (gascity-packs#687). Touches only compound-engineering/.
 # Apart from that one script, gascity and its roles match upstream 0f07496.
 # Return to upstream once ERRATA.md lists no fixes.
 #
@@ -54,12 +57,12 @@ description = "The public gascity pack, its worker roles and gc core, with a cap
 # gascity itself. Move these pins and that one together.
 
 [imports.gc]
-source = "https://github.com/rileywhite/gascity-packs/tree/compound-check-asset-paths/gascity"
-version = "sha:703d989bdd63a33729ee42675c45c78b059ae1ed"
+source = "https://github.com/rileywhite/gascity-packs/tree/fork-fixes/gascity"
+version = "sha:af2c0ce0ac2c415a1ad25c807bf40be43f160ad2"
 
 [imports.roles]
-source = "https://github.com/rileywhite/gascity-packs/tree/compound-check-asset-paths/gascity/roles"
-version = "sha:703d989bdd63a33729ee42675c45c78b059ae1ed"
+source = "https://github.com/rileywhite/gascity-packs/tree/fork-fixes/gascity/roles"
+version = "sha:af2c0ce0ac2c415a1ad25c807bf40be43f160ad2"
 
 # gc's own builtin pack, at the commit gc 1.5.1 bundles and writes on init.
 [imports.core]
