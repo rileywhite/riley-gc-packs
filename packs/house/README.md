@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.22.0"
+   version = "0.23.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.22.0"
+   version = "0.23.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.22.0"
+   version = "0.23.0"
    ```
 
 2. Run `gc import install`.
@@ -242,6 +242,21 @@ the build should be:
 The mayor declares `scope = "city"`. Agents from a city-level import are
 copied to every rig unless they say otherwise, and a city wants exactly one
 mayor.
+
+### Remote Control
+
+The mayor starts Claude Code with `--remote-control=mayor`, so you can
+follow and drive its session from claude.ai or the Claude app, where it is
+listed as "mayor".
+
+- **This assumes the Claude provider.** If your mayor runs on another
+  provider, clear the flag from `city.toml` with
+  `[[patches.agent]]`, `name = "house.mayor"`, `args = []`.
+- **Each restart makes a new Remote Control session.** A reload that changes
+  the mayor's launch, a handoff or a crash restart all start a new session
+  named "mayor"; the old one ends.
+- **The session runs with permission checks skipped**, as every gc agent
+  does, so anyone signed in to your Claude account can have it run commands.
 
 ### Workflow notices
 

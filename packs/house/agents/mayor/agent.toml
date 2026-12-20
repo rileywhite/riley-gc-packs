@@ -5,6 +5,14 @@ description = "City coordinator: plans work, manages rigs and agents, dispatches
 # they say otherwise. A city wants exactly one mayor.
 scope = "city"
 
+# Start the mayor's Claude Code session with Remote Control on, named
+# "mayor", so you can follow and drive it from claude.ai or the Claude app.
+# Assumes the Claude provider: other providers reject the flag. The "=" form
+# keeps the prompt that gc passes after it from being read as the name.
+# These args replace the provider's base args, which Claude has none of;
+# model, effort and permission flags come from options and are kept.
+args = ["--remote-control=mayor"]
+
 # Hand off before idle compaction does it for you. The mayor's role prompt is
 # the session's first message, so each compaction replaces it with a
 # summary, and gc's startup hook does not put it back. Claude Code compacts a
