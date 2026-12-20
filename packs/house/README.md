@@ -250,19 +250,30 @@ The `notify-mayor-on-workflow-result` order fills that gap. Every two minutes
 it checks each rig's top-level workflow runs. It mails the mayor, with
 `--notify` so that a stopped mayor wakes up, when:
 
-- a run finishes, whatever its outcome; or
+- a run finishes, whatever its outcome;
 - a run's plan or code review ends on a status other than approved while the
   run is still going. A build keeps going when a review loop runs out of
-  rounds, so this is the early warning.
+  rounds, so this is the early warning; or
+- the `pr-readiness` order marks a finished run's pull request ready after
+  the run's notice went out, because the pull request was held as a draft.
 
 What a notice contains:
 
 - **Subject:** the review verdict. It does not use `gc.outcome`, which can read
   `fail` for a run whose reviews all approved.
 - **Body:** the run, its source bead, each review's status and rounds, the
-  publish status and the pull request link.
+  publish status, the pull request link, and a `PR readiness:` line saying
+  whether the pull request was marked ready or is still a draft, and why.
 
-The mayor decides what to do with it. Each notice is sent once.
+When an approved run with a pull request finishes, the order waits for the
+`pr-readiness` order's result before it mails, up to 10 minutes after the run
+closed. It reads that result from the run's workflow root
+(`gc.build.pr_readiness`) and changes nothing itself. See
+[Draft pull requests and readiness](#draft-pull-requests-and-readiness).
+
+The mayor decides what to do with a notice, and tells the user whether each
+finished run's pull request is ready or still a draft. Each notice is sent
+once.
 
 How the order behaves:
 
@@ -278,6 +289,7 @@ Optional environment variables:
 | `GC_WORKFLOW_NOTICE_TO` | the session whose template is `<binding>.mayor` | who gets the notices |
 | `GC_WORKFLOW_NOTICE_LOOKBACK` | `6` | hours of closed runs to consider |
 | `GC_WORKFLOW_NOTICE_DRY_RUN` | `0` | `1` prints the notices instead of sending them |
+| `GC_WORKFLOW_NOTICE_READINESS_WAIT` | `10` | minutes to wait for the `pr-readiness` result; `0` does not wait |
 
 To preview what it would send, without changing its state:
 
@@ -380,6 +392,15 @@ What keeps the steward cheap:
   to the mayor and closed.
 - **A decided case stays decided.** A new case for the same pull request
   opens only when something changes, such as a merge or a new push.
+
+### How the mayor hears about it
+
+For each finished build, the order records what it did with the pull request
+on the build's workflow root, in `gc.build.pr_readiness`: `ready`,
+`waiting: ...`, `with the pr-steward: ...`, `held by the pr-steward: ...`,
+`sent to the mayor: ...` or `left a draft: ...`. The workflow notice reports
+it, and a later `PR marked ready:` notice follows when a held pull request
+goes ready. The mayor does not mark pull requests ready itself.
 
 ### Requirements and settings
 

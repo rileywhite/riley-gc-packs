@@ -29,6 +29,19 @@ things.
    bead in the city store with the `pr-readiness` label. The `pr-steward`
    order wakes the steward while a case is open.
 
+For each finished build it records the outcome on the build's workflow root,
+in `gc.build.pr_readiness` (with `gc.build.pr_readiness_pr`, the pull
+request, and `gc.build.pr_readiness_at`). The notify-mayor-on-workflow-result
+order waits for that outcome before it tells the mayor an approved build has
+finished, so the notice says what happened to the pull request. Outcomes:
+  ready                         marked ready (or already ready)
+  waiting: ...                  held behind another pull request; marked
+                                ready by a later run
+  with the pr-steward: ...      a case is open
+  held by the pr-steward: ...   the steward decided to keep it a draft
+  sent to the mayor: ...        the steward escalated it
+  left a draft: ...             the order will not mark it ready
+
 "Ours" means a pull request linked to one of this city's builds: its number
 appears in the build's metadata or publish artifact, or its branch is checked
 out in one of the build's item worktrees. Every other pull request is
@@ -499,11 +512,13 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
                          main_conflict)
         e = entry(num)
         if (e.get("case") or {}).get("fp") == fp:
-            return  # this exact situation was already handed over
+            # This exact situation was already handed over. True while the
+            # case is still open, False once the steward has decided it.
+            return key in cases_by_pr
         old = cases_by_pr.get(key)
         if old and meta(old).get(META + "fingerprint") == fp:
             e["case"] = {"fp": fp, "bead": old["id"], "at": NOW}
-            return
+            return True
         if old:
             close_case(old["id"], "superseded", "superseded: the situation changed; a new case replaces this one")
             cases_by_pr.pop(key, None)
@@ -520,13 +535,29 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         ok, out = act(f"open case for {key}", ["gc", "bd", "create", title, "-t", "task", "-l", LABEL,
                                                "--metadata", json.dumps(md), "-d", desc, "--silent"], cwd=CITY)
         if ok:
-            e["case"] = {"fp": fp, "bead": out.strip() or "(dry run)", "at": NOW}
+            bead_id = out.strip() or "(dry run)"
+            e["case"] = {"fp": fp, "bead": bead_id, "at": NOW}
+            cases_by_pr[key] = {"id": bead_id, "metadata": md}
             log(f"{key}: case opened ({', '.join(kinds)})")
+        return ok
+
+    def outcome(num, value):
+        """Record the build's PR outcome on its root, when it changed."""
+        root = ours[num]
+        if meta(root).get("gc.build.pr_readiness") == value:
+            return
+        act(f"record outcome on {root['id']}",
+            bd(rig, "update", root["id"], "--set-metadata", f"gc.build.pr_readiness={value}",
+               "--set-metadata", f"gc.build.pr_readiness_pr={prs[num]['url']}",
+               "--set-metadata", f"gc.build.pr_readiness_at={iso(NOW)}"), cwd=CITY)
+        root.setdefault("metadata", {})["gc.build.pr_readiness"] = value
 
     for num, root in ours.items():
         running = root.get("status") != "closed"
         entry(num)["status"] = ("draft, build running" if prs[num]["isDraft"] else "ready, build running") \
             if running else ("draft, build finished" if prs[num]["isDraft"] else "ready")
+        if not running and not prs[num]["isDraft"]:
+            outcome(num, "ready")
 
     # 1. Early-ready pull requests of running builds go back to draft.
     for num, root in sorted(ours.items()):
@@ -576,10 +607,12 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         if meta(root).get("gc.build.pr_ready_at"):
             # It was marked ready once and someone made it a draft again.
             e["status"] = "draft again after being marked ready: left alone"
+            outcome(num, "left a draft: made a draft again after it was marked ready")
             continue
         verdict = review_verdict(rig, root)
         if verdict != "approved":
             e["status"] = f"draft: review {verdict}"
+            outcome(num, f"left a draft: review {verdict}")
             continue
         head = pr["headRefOid"]
         if not ensure_commit(rig_path, head, f"refs/pull/{num}/head"):
@@ -623,16 +656,19 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
                     foreign_hold = other
 
         if kinds:  # head moved or conflicts with main: needs a decision now
-            open_case(num, root, kinds, [], bool(main_conf), facts)
+            if open_case(num, root, kinds, [], bool(main_conf), facts):
+                outcome(num, f"with the pr-steward: {', '.join(kinds)}")
             e["status"] = f"draft: case ({', '.join(kinds)})"
             continue
         if hold_for:
             e["status"] = f"draft: waiting for our #{hold_for} to merge (they conflict)"
+            outcome(num, f"waiting: conflicts with our #{hold_for}; marked ready after that merges")
             continue
         if overlaps:
-            open_case(num, root, ["shares-files-with-ours"], overlaps, False,
-                      [f"It merges cleanly, but shares files with our ready "
-                       f"{', '.join('#' + str(n) for n in overlaps)}."])
+            if open_case(num, root, ["shares-files-with-ours"], overlaps, False,
+                         [f"It merges cleanly, but shares files with our ready "
+                          f"{', '.join('#' + str(n) for n in overlaps)}."]):
+                outcome(num, "with the pr-steward: shares-files-with-ours")
             e["status"] = "draft: case (shares-files-with-ours)"
             continue
         if foreign_hold:
@@ -641,6 +677,8 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             hold[str(foreign_hold)] = since
             if NOW - since < FOREIGN_HOLD_SECS:
                 e["status"] = f"draft: briefly waiting for auto-merging #{foreign_hold}"
+                outcome(num, f"waiting: foreign #{foreign_hold} is auto-merging; marked ready "
+                             f"within {FOREIGN_HOLD_SECS // 60} minutes")
                 continue
 
         ok, _ = act(f"mark {key} ready", ["gh", "pr", "ready", str(num), "-R", repo])
@@ -651,6 +689,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         note += (f"; it overlaps foreign pull requests {', '.join(foreign_notes)}, which never block it."
                  if foreign_notes else ".")
         record_on_root(root, {"gc.build.pr_ready_at": iso(NOW)}, note)
+        outcome(num, "ready")
         prs[num]["isDraft"] = False
         ready_ours.add(num)
         e["status"] = "ready"
@@ -672,6 +711,11 @@ def run_order():
             body = (f"The pr-steward could not settle {c['id']} after {MAX_ATTEMPTS} attempts.\n\n"
                     f"Case: {c.get('title', '')}\n\n{c.get('description', '')}")
             if mail_mayor(f"PR readiness: {key} needs your decision", body, f"pr-readiness-stuck:{c['id']}"):
+                if m.get(META + "root"):
+                    act(f"record outcome on {m[META + 'root']}",
+                        bd(m.get(META + "rig", ""), "update", m[META + "root"],
+                           "--set-metadata", "gc.build.pr_readiness=sent to the mayor: the pr-steward could not settle it",
+                           "--set-metadata", f"gc.build.pr_readiness_at={iso(NOW)}"), cwd=CITY)
                 close_case(c["id"], "stuck", "the steward could not settle it; the mayor was told")
                 state["stuck"][c["id"]] = NOW
                 del cases_by_pr[key]
@@ -801,6 +845,12 @@ def decide(bead_id, decision, reason, needs_person):
     key = pr_key(repo, num)
     act(f"record the reason on {bead_id}", ["gc", "bd", "update", bead_id,
                                             "--set-metadata", f"{META}reason={reason}"], cwd=CITY)
+    root = m.get(META + "root", "")
+
+    def outcome(value):
+        if root:
+            act(f"record outcome on {root}", bd(rig, "update", root, "--set-metadata", f"gc.build.pr_readiness={value}",
+                                                "--set-metadata", f"gc.build.pr_readiness_at={iso(NOW)}"), cwd=CITY)
     if decision == "ready":
         pr, _ = gh_json(["pr", "view", num, "-R", repo, "--json", "state,isDraft,headRefOid"])
         if not pr or pr.get("state") != "OPEN" or not pr.get("isDraft") \
@@ -811,14 +861,15 @@ def decide(bead_id, decision, reason, needs_person):
         ok, _ = act(f"mark {key} ready", ["gh", "pr", "ready", num, "-R", repo])
         if not ok:
             return 1
-        root = m.get(META + "root", "")
         if root:
             act(f"record on {root}", bd(rig, "update", root, "--set-metadata", f"gc.build.pr_ready_at={iso(NOW)}"),
                 cwd=CITY)
+            outcome("ready")
             act(f"comment on {root}", bd(rig, "comments", "add", root,
                                          f"PR #{num} marked ready by the pr-steward: {reason}"), cwd=CITY)
         close_case(bead_id, "ready", f"marked ready: {reason}")
     elif decision == "hold":
+        outcome(f"held by the pr-steward: {reason}")
         close_case(bead_id, "hold", f"left as a draft: {reason}")
     else:
         who = "a person" if needs_person else "the mayor"
@@ -828,6 +879,7 @@ def decide(bead_id, decision, reason, needs_person):
                 f"Build: {m.get(META + 'root', '')} in rig {rig}\n\n{c.get('description', '')}")
         if not mail_mayor(f"PR readiness: {key} needs {who}", body, f"pr-readiness:{bead_id}"):
             return 1
+        outcome(f"sent to the mayor: needs {who}")
         close_case(bead_id, "escalated", f"escalated to the mayor: {reason}")
     print(f"{key}: {decision}")
     return 0
