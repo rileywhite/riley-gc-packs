@@ -35,18 +35,56 @@ ISO 24495-1: READMEs, prompts and template fragments, comments in
 1. Branch from `main`.
 2. Make the change, with its README update in the same commit.
 3. Test it (see below).
-4. Open a pull request, and squash merge it.
+4. If it changes behavior, set the new version (see [Versions](#versions)).
+5. Open a pull request, and squash merge it. If it set a new version, tag
+   and release it (see [Release](#release)).
 
 ### Versions
 
+The packs use [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 All four packs share one version number.
 
-- **A change in behavior** (agents, prompts, fragments, orders, scripts,
-  formulas, providers or pins) gets a new version. Set it in every
-  `packs/*/pack.toml` and in the install snippets of the root README and each
-  pack README. New behavior raises the minor version; a fix to the last
-  release raises the patch version.
-- **A change to documentation only** gets no new version.
+**Every merge that changes how the packs behave gets a new version.** That
+includes agents, prompts, fragments, orders, scripts, formulas, providers,
+settings and pins. Never merge two behavior changes under one version. A
+pull request that mixes behavior and documentation counts as a behavior
+change.
+
+**A merge that changes documentation only gets no new version**, and no tag or
+release. That covers READMEs, this guide, ERRATA.md and comments.
+
+Pick the part of the version to raise:
+
+| Raise | When | Example |
+|---|---|---|
+| **PATCH** | The change fixes the last release's behavior and adds nothing new. | 0.23.1 fixed the `pr-readiness` order's bead lists. |
+| **MINOR** | The change adds or changes behavior, and every city that upgrades keeps working without editing its own config. | New fragments, a new order, a different model for a tier, a new default, a moved pin. |
+| **MAJOR** | The change is truly breaking (see below). | None yet. |
+
+**A breaking change is rare.** It is one where a city that upgrades and
+changes nothing else stops working, or must edit its own `city.toml` or
+`pack.toml` to keep working. For example:
+- removing or renaming an import name, agent, formula, order, tier or option
+  value that a city's config can refer to;
+- requiring a setting that a city did not need before.
+
+These are **not** breaking, however large: a city keeps working without
+edits.
+- Changing what agents do, their prompts, their models or their defaults.
+- Adding agents, orders, fragments or settings.
+- Moving a pin, unless the new upstream commit removes or renames something
+  a city's config refers to. Check before you move one.
+
+When a change would break cities, first look for a way to keep the old name
+or setting working alongside the new one. Then the change is MINOR, and the
+old form can go later in a release that is truly breaking.
+
+**The packs are still at 0.x.** Semantic Versioning allows anything to change
+before 1.0.0, but these packs follow the rules above anyway. If a breaking
+change is ever needed, it releases as 1.0.0.
+
+Set a new version in every `packs/*/pack.toml`, and in the install snippets
+of the root README and each pack README.
 
 ### Test
 
@@ -61,12 +99,20 @@ All four packs share one version number.
 
 ### Release
 
-1. After the merge, tag `main` as `vX.Y.Z` and push the tag.
-2. Create a GitHub release for the tag.
-3. In each city: set the imports' `version`, then run `gc import install`.
+Every new version gets a tag on `main` and a GitHub release, right after its
+pull request merges:
+
+1. Squash merge the pull request, then update your local `main`.
+2. Tag the merge commit on `main` as `vX.Y.Z`, the version the pull request
+   set, and push the tag.
+3. Create a GitHub release for the tag, with notes that say what changed for
+   a city.
+4. In each city: set the imports' `version`, then run `gc import install`.
    A running city applies the change at once. Changing an agent's launch
    settings (args, env, provider) restarts every agent it touches, so wait
    until no build is running.
+
+A documentation-only merge gets no tag and no release.
 
 ### The fork
 
