@@ -7,6 +7,9 @@ The house pack holds what every city shares:
   names a model, so the same packs run on any of the three providers.
 - **The mayor:** `house.mayor`, which triages incoming work and launches
   builds.
+- **Draft pull requests:** builds open pull requests as drafts, and an order
+  marks each one ready once its build is done, so a pull request runs its
+  checks once. The `house.pr-steward` agent settles the unclear cases.
 - **House rules:** instructions every agent gets, such as writing in plain
   language.
 - **Maintenance orders:** one tells the mayor when a run finishes, and one
@@ -23,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.19.0"
+   version = "0.20.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.19.0"
+   version = "0.20.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.19.0"
+   version = "0.20.0"
    ```
 
 2. Run `gc import install`.
@@ -143,6 +146,7 @@ removed in 0.10.0. If a city patch still uses one, rename it to `principal`,
 | requirements-planner | gc | rig | principal | medium |
 | design-author | gc | rig | principal | high |
 | mayor | house | city | engineer | high |
+| pr-steward | house | city | operator | medium |
 | task-decomposer | gc | rig | engineer | high |
 | design-implementation-reviewer | gc | rig | engineer | high |
 | design-test-risk-reviewer | gc | rig | engineer | high |
@@ -178,6 +182,9 @@ Why some agents sit where they do:
   fails when it is unsure.
 - **`review-synthesizer` is an engineer at medium effort.** It combines
   verdicts the reviewers have already reasoned out.
+- **The pr-steward is an operator at medium effort.** It sees only the cases
+  the readiness order cannot decide, each arrives with its evidence prepared,
+  and when it is unsure it holds or asks the mayor instead of thinking longer.
 
 ## Plain language for documents people read
 
@@ -226,7 +233,9 @@ the build should be:
 - A city without compound-engineering runs `build-basic` for everything.
 - The mayor records each decision on the bead, as `house.build` metadata and a
   `triage:` note with its reason.
-- Each build publishes a pull request once its reviews pass.
+- Each build publishes its pull request as a draft, and the `pr-readiness`
+  order marks it ready once the build is done. See
+  [Draft pull requests and readiness](#draft-pull-requests-and-readiness).
 - A workflow you name, or your own call that work is simple or complex,
   always wins.
 
@@ -241,19 +250,37 @@ The `notify-mayor-on-workflow-result` order fills that gap. Every two minutes
 it checks each rig's top-level workflow runs. It mails the mayor, with
 `--notify` so that a stopped mayor wakes up, when:
 
-- a run finishes, whatever its outcome; or
+- a run finishes, whatever its outcome;
 - a run's plan or code review ends on a status other than approved while the
   run is still going. A build keeps going when a review loop runs out of
-  rounds, so this is the early warning.
+  rounds, so this is the early warning; or
+- the `pr-readiness` order marks a finished run's pull request ready after
+  the run's notice went out, because the pull request was held as a draft;
+- a run's pull request merges, or closes without merging. The mayor then
+  cleans up and launches waiting work, so nobody needs to tell it about a
+  merge.
+
+Merges can come days after a run finished. So besides the runs that closed
+within the lookback, the order reads runs whose workflow root changed within
+it, and does not repeat an older run's finish notice.
 
 What a notice contains:
 
 - **Subject:** the review verdict. It does not use `gc.outcome`, which can read
   `fail` for a run whose reviews all approved.
 - **Body:** the run, its source bead, each review's status and rounds, the
-  publish status and the pull request link.
+  publish status, the pull request link, and a `PR readiness:` line saying
+  whether the pull request was marked ready or is still a draft, and why.
 
-The mayor decides what to do with it. Each notice is sent once.
+When an approved run with a pull request finishes, the order waits for the
+`pr-readiness` order's result before it mails, up to 10 minutes after the run
+closed. It reads that result from the run's workflow root
+(`gc.build.pr_readiness`) and changes nothing itself. See
+[Draft pull requests and readiness](#draft-pull-requests-and-readiness).
+
+The mayor decides what to do with a notice, and tells the user whether each
+finished run's pull request is ready or still a draft. Each notice is sent
+once.
 
 How the order behaves:
 
@@ -269,6 +296,7 @@ Optional environment variables:
 | `GC_WORKFLOW_NOTICE_TO` | the session whose template is `<binding>.mayor` | who gets the notices |
 | `GC_WORKFLOW_NOTICE_LOOKBACK` | `6` | hours of closed runs to consider |
 | `GC_WORKFLOW_NOTICE_DRY_RUN` | `0` | `1` prints the notices instead of sending them |
+| `GC_WORKFLOW_NOTICE_READINESS_WAIT` | `10` | minutes to wait for the `pr-readiness` result; `0` does not wait |
 
 To preview what it would send, without changing its state:
 
@@ -284,6 +312,142 @@ To preview what it would send, without changing its state:
    ```
 
    It prints a notice for every run in the lookback window.
+
+## Draft pull requests and readiness
+
+Builds open their pull requests as drafts. GitHub runs no checks on a draft,
+so the review fixes a build pushes cost nothing. When the build is done, the
+`pr-readiness` order marks the pull request ready, and its checks run once.
+That assumes your repository's workflows skip draft pull requests and run on
+`ready_for_review`.
+
+### Opening as drafts
+
+The `draft-prs` fragment (`template-fragments/draft-prs.template.md`) asks the
+agents that open pull requests to use `gh pr create --draft`, and to leave
+marking them ready to the order. It changes only how a pull request opens,
+not when to open one or whether to.
+
+| Agents | How they get it |
+|---|---|
+| `gc.publisher`, `gc.implementation-worker` | `append_fragments` in their patches in the `gc` pack |
+| `compound-engineering.ce-work`, `compound-engineering.ce-pr-comment-resolver` | `append_fragments` in their patches in the `compound-engineering` pack |
+
+The mayor launches `github-issue-fix` with `pr_mode=draft`.
+
+The fragment is a request, not a guarantee. An agent that opens a pull request
+ready anyway costs one check run, and the order turns it back into a draft.
+
+### The pr-readiness order
+
+Every two minutes, for each rig whose `origin` is on GitHub, the order looks
+at the open pull requests against the default branch.
+
+A pull request is **ours** when it belongs to one of this city's builds: its
+number appears in the build's metadata or publish artifact, or its branch is
+checked out in one of the build's item worktrees. Every other pull request is
+**foreign**. The order never changes a foreign pull request.
+
+| Situation | What the order does |
+|---|---|
+| Ours, marked ready while its build is still running | Turns it back into a draft. It records the reason on the build's workflow root (`gc.build.pr_draft_reason`, and a comment) and nudges the build's active sessions. If it happens a second time, it leaves the pull request alone and opens a case instead. |
+| Ours, a draft, the build finished but its review did not approve | Leaves it as a draft. The workflow notice has already told the mayor. |
+| Ours, a draft, the build finished with an approved review | Marks it ready, if every check below passes. |
+
+The checks for a finished draft, oldest build first:
+
+1. **Its head is the reviewed commit**, where the build records one
+   (`gc.build.code_review_head`). If not, it opens a case.
+2. **It merges cleanly into the default branch.** If not, it opens a case.
+3. **It does not conflict with one of our ready pull requests.** If it does,
+   it waits for that one to merge, then checks again. Because drafts go oldest
+   first, the older of two conflicting drafts goes ready first.
+4. **It shares no files with one of our ready pull requests.** If it does, it
+   opens a case, because the two changes may clash even though they merge.
+5. **Foreign pull requests never block it.** Whoever merges first wins, and
+   the other side rebases. The one exception: if it conflicts or shares files
+   with a foreign pull request that has auto-merge on, it waits up to 30
+   minutes for that one to merge.
+
+The checks use `git merge-tree` in the rig's clone. Fetching a pull request's
+commits creates no refs, and no worktree is touched. Each run checks every
+finished draft again, so a merge that unblocks a draft is picked up within two
+minutes.
+
+### The pr-steward
+
+A case is a bead in the city store with the `pr-readiness` label. While one
+is open, the `pr-steward` order wakes the `house.pr-steward` agent. It reads
+the evidence the script prepares for each case and settles it:
+
+| Case | Usual decision |
+|---|---|
+| shares files with one of ours | ready if the changes are independent; otherwise hold until the other merges, so its check run tests both together |
+| head moved after review | ready if the new commits only merge the default branch or fix typos; otherwise ask the mayor, because that code was never reviewed |
+| conflicts with the default branch | ask the mayor for a rebase |
+| marked ready early twice | ask the mayor |
+
+When it asks the mayor, its mail says whether a person needs to decide. The
+steward never writes code, pushes or comments on GitHub.
+
+What keeps the steward cheap:
+
+- **It sees only unclear cases.** The order handles everything clear.
+- **One case at a time, from a fresh session.** At most one steward runs.
+- **It holds when unsure.** Holding costs only time.
+- **Stuck cases stop waking it.** A case it fails to settle twice is mailed
+  to the mayor and closed.
+- **A decided case stays decided.** A new case for the same pull request
+  opens only when something changes, such as a merge or a new push.
+
+### How the mayor hears about it
+
+For each finished build, the order records what it did with the pull request
+on the build's workflow root, in `gc.build.pr_readiness`: `ready`,
+`waiting: ...`, `with the pr-steward: ...`, `held by the pr-steward: ...`,
+`sent to the mayor: ...` or `left a draft: ...`. When the pull request leaves
+the open list, it records `merged` (with `gc.build.pr_merged_at`) or
+`closed without merging`.
+
+The workflow notice reports the outcome. Later notices follow when a held
+pull request goes ready (`PR marked ready:`) and when it merges
+(`PR merged:`) or closes (`PR closed without merging:`). The mayor does not
+mark pull requests ready itself.
+
+### Requirements and settings
+
+The order needs `gh` signed in (an exec order gets the controller's GitHub
+token), `git` 2.38 or later for `git merge-tree --write-tree`, and Python 3.
+
+Optional environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PR_READINESS_DRY_RUN` | `0` | `1` prints what it would do and changes nothing |
+| `PR_READINESS_LOOKBACK_DAYS` | `14` | finished builds to consider |
+| `PR_READINESS_FOREIGN_HOLD_MIN` | `30` | longest wait behind an auto-merging foreign pull request |
+| `PR_READINESS_NOTICE_TO` | the session whose template ends in `mayor` | who the steward and the order mail |
+
+To preview a run from the city root:
+
+```bash
+PR_READINESS_DRY_RUN=1 GC_CITY=$PWD <house pack>/assets/scripts/pr-readiness.py
+```
+
+To see what the last run decided for each pull request:
+`<house pack>/assets/scripts/pr-readiness.py --status`.
+
+To turn the orders off in a city, add this to its `city.toml`:
+
+```toml
+[[orders.overrides]]
+name = "pr-readiness"
+enabled = false
+
+[[orders.overrides]]
+name = "pr-steward"
+enabled = false
+```
 
 ## Keeping Dolt backups from growing
 

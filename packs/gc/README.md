@@ -16,7 +16,7 @@ Add this to your city's `pack.toml`, next to `bd` and `house`, then run
 ```toml
 [imports.gc]
 source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-version = "0.19.0"
+version = "0.20.0"
 ```
 
 - **Use the import name `gc`.** The upstream gascity pack is written against
@@ -34,6 +34,11 @@ effort. This pack sets every row marked `gc`.
 
 Every agent here also gets the house pack's plain-language rule, except
 `control-dispatcher`, which runs a script and has no prompt.
+
+`publisher` and `implementation-worker`, which open pull requests, also get
+the house pack's `draft-prs` rule: open pull requests as drafts and leave
+marking them ready to the house `pr-readiness` order. See
+[Draft pull requests and readiness](../house#draft-pull-requests-and-readiness).
 
 ## What it inherits
 

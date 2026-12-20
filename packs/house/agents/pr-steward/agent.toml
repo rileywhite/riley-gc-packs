@@ -1,0 +1,13 @@
+description = "Settles pull request readiness cases: marks a finished draft ready, holds it, or tells the mayor"
+
+# City-only, like the mayor: one steward serves every rig.
+scope = "city"
+work_dir = ".gc/agents/{{.AgentBase}}"
+wake_mode = "fresh"
+nudge = "Check your hook for pull request readiness cases."
+idle_timeout = "30m"
+
+# At most one steward at a time, so two runs cannot mark conflicting pull
+# requests ready together.
+min_active_sessions = 0
+max_active_sessions = 1

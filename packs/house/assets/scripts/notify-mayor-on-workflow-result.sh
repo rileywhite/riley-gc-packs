@@ -13,6 +13,14 @@
 # skipped) and derives notice keys:
 #
 #   closed:<outcome>        the run's root closed
+#   pr:ready                the pr-readiness order or the pr-steward marked
+#                           the run's pull request ready (gc.build.pr_ready_at)
+#   pr:merged               the run's pull request merged
+#   pr:closed               the run's pull request closed without merging
+#
+# Merges can come days after a run closed, so besides the runs that closed
+# within the lookback it also reads runs whose root changed within it. For
+# those older runs the closed key counts as already sent.
 #   plan-review:<status>    gc.build.plan_review_status left the normal states
 #   code-review:<status>    gc.build.code_review_status left the normal states
 #
@@ -24,6 +32,14 @@
 # Every new key is mailed once with `gc mail send --notify`, which wakes the
 # mayor even when its session is stopped. The mail states the facts only;
 # what to do about them is the mayor's judgment.
+#
+# Coordination with the pr-readiness order: that order decides what happens
+# to a finished build's draft pull request and records the result on the
+# workflow root (gc.build.pr_readiness). When an approved run with a pull
+# request finishes, this order waits for that result, up to
+# GC_WORKFLOW_NOTICE_READINESS_WAIT minutes after the run closed, so the
+# notice says what happened to the pull request. It only reads the result;
+# it changes nothing.
 #
 # It reads the bead store, not the event log: a run's head can close without
 # emitting bead.closed, and an exec order on an event trigger re-fires on its
@@ -40,6 +56,8 @@
 #   GC_WORKFLOW_NOTICE_LOOKBACK  closed runs to consider, in hours (default 6)
 #   GC_WORKFLOW_NOTICE_DRY_RUN   1 = print notices instead of sending them
 #                                and leave the state file untouched
+#   GC_WORKFLOW_NOTICE_READINESS_WAIT  minutes to wait for the pr-readiness
+#                                result (default 10; 0 = do not wait)
 set -uo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -52,6 +70,7 @@ cd "$CITY" || { echo "notify-mayor-on-workflow-result: cannot cd to $CITY" >&2; 
 
 LOOKBACK_HOURS="${GC_WORKFLOW_NOTICE_LOOKBACK:-6}"
 DRY_RUN="${GC_WORKFLOW_NOTICE_DRY_RUN:-0}"
+READINESS_WAIT_SECS=$(( ${GC_WORKFLOW_NOTICE_READINESS_WAIT:-10} * 60 ))
 # State entries not seen for this long are pruned. Must exceed the lookback.
 RETENTION_SECS=$(( (LOOKBACK_HOURS + 24) * 3600 ))
 
@@ -120,6 +139,8 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         --status open,in_progress,blocked --limit 0 --json
     list_to "$TMPD/closed.json" "$RIG" list --all --metadata-field gc.kind=workflow \
         --closed-after "$SINCE" --limit 0 --json
+    list_to "$TMPD/updated.json" "$RIG" list --all --metadata-field gc.kind=workflow \
+        --updated-after "$SINCE" --limit 0 --json
 
     # One compact line per top-level root, with its notice keys.
     ROOTS="$(jq -c -s '
@@ -129,15 +150,19 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         | select(((.metadata // {})["gc.source_anchor_id"] // "") == "")
         | (.metadata // {}) as $m
         | {
-            id, title, status,
+            id, title, status, closed_at,
             m: $m,
             keys: (
               [ (($m["gc.build.plan_review_status"] // "") | select(normal | not) | "plan-review:" + .),
                 (($m["gc.build.code_review_status"] // "") | select(normal | not) | "code-review:" + .),
-                (if .status == "closed" then "closed:" + ($m["gc.outcome"] // "unknown") else empty end)
+                (if .status == "closed" then "closed:" + ($m["gc.outcome"] // "unknown") else empty end),
+                (if .status == "closed" and ($m["gc.build.pr_readiness"] // "") == "ready"
+                    and ($m["gc.build.pr_ready_at"] // "") != "" then "pr:ready" else empty end),
+                (($m["gc.build.pr_readiness"] // "") | if . == "merged" then "pr:merged"
+                   elif . == "closed without merging" then "pr:closed" else empty end)
               ]
             )
-          }' "$TMPD/open.json" "$TMPD/closed.json" 2>/dev/null)" || ROOTS=""
+          }' "$TMPD/open.json" "$TMPD/closed.json" "$TMPD/updated.json" 2>/dev/null)" || ROOTS=""
 
     while IFS= read -r ROOT; do
         [ -n "$ROOT" ] || continue
@@ -145,6 +170,13 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         STATE_KEY="${RIG:-city}/$ID"
         CUR_KEYS="$(jq -c '.keys' <<<"$ROOT")"
         OLD_KEYS="$(jq -c --arg k "$STATE_KEY" '.runs[$k].keys // []' <<<"$STATE")"
+        # A run that closed before the lookback was reported then (or before
+        # this order was installed): its closed key is not news.
+        CLOSED_AT="$(jq -r '.closed_at // ""' <<<"$ROOT")"
+        CLOSED_TS="$(date -u -d "$CLOSED_AT" +%s 2>/dev/null || echo "$NOW")"
+        if [ -n "$CLOSED_AT" ] && [ "$CLOSED_TS" -lt $(( NOW - LOOKBACK_HOURS * 3600 )) ]; then
+            OLD_KEYS="$(jq -c --argjson c "$CUR_KEYS" '. + ($c | map(select(startswith("closed:")))) | unique' <<<"$OLD_KEYS")"
+        fi
         NEW_KEYS="$(jq -c -n --argjson c "$CUR_KEYS" --argjson o "$OLD_KEYS" '$c - $o')"
 
         if [ "$NEW_KEYS" = "[]" ] || [ "$SEEDING" = 1 ]; then
@@ -185,6 +217,8 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
 
         # PR link: on the root, on a publish step, or in the publish artifact.
         PR_URL="$(mget gc.pr_url)"
+        [ -n "$PR_URL" ] || PR_URL="$(mget gc.build.pr_url)"
+        [ -n "$PR_URL" ] || PR_URL="$(mget gc.build.publish_pr_url)"
         if [ -z "$PR_URL" ]; then
             PR_URL="$(jq -r '[.[] | (.metadata // {})["gc.pr_url"] // empty] | last // ""' <<<"$CHILDREN" 2>/dev/null)"
         fi
@@ -195,6 +229,9 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
                 PR_URL="$(grep -oE 'https://github\.com/[^ )>`"]+/pull/[0-9]+' "$PUB_ART" | tail -1)"
             fi
         fi
+
+        [ -n "$PR_URL" ] || PR_URL="$(mget gc.build.pr_readiness_pr)"
+        READINESS="$(mget gc.build.pr_readiness)"
 
         # Source bead: the input convoy is titled "input convoy for <bead>".
         SOURCE=""
@@ -236,14 +273,33 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             REVIEW="review not finished"
         fi
 
+        # An approved run with a pull request: wait for the pr-readiness
+        # order's result, so the notice can say what happened to the PR. The
+        # key is not recorded, so the next run looks again.
+        if jq -e 'any(startswith("closed:"))' <<<"$NEW_KEYS" >/dev/null \
+           && [ "$STATUS" = closed ] && [ "$REVIEW" = "review approved" ] && [ -n "$PR_URL" ] \
+           && [ -z "$READINESS" ] && [ "$READINESS_WAIT_SECS" -gt 0 ]; then
+            if [ $(( NOW - CLOSED_TS )) -lt "$READINESS_WAIT_SECS" ]; then
+                [ "$DRY_RUN" = 1 ] && echo "--- $ID: waiting for the pr-readiness result before mailing"
+                continue
+            fi
+        fi
+
         LABEL="${SOURCE:-$ID} ${FORMULA:-workflow}"
         PR_PART="no PR"
         [ -n "$PR_URL" ] && PR_PART="PR #${PR_URL##*/}"
+        [ -n "$PR_URL" ] && [ -n "$READINESS" ] && PR_PART="$PR_PART ${READINESS%%:*}"
         if jq -e 'any(startswith("closed:"))' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="Run finished: $LABEL, $REVIEW, $PR_PART"
             [ "$OUTCOME" = pass ] || SUBJECT="$SUBJECT (run outcome: ${OUTCOME:-none})"
+        elif jq -e 'index("pr:merged")' <<<"$NEW_KEYS" >/dev/null; then
+            SUBJECT="PR merged: $LABEL, PR #${PR_URL##*/}"
+        elif jq -e 'index("pr:closed")' <<<"$NEW_KEYS" >/dev/null; then
+            SUBJECT="PR closed without merging: $LABEL, PR #${PR_URL##*/}"
+        elif [ "$NEW_KEYS" = '["pr:ready"]' ]; then
+            SUBJECT="PR marked ready: $LABEL, $PR_PART (the run finished earlier)"
         else
-            WHAT="$(jq -r 'map(select(startswith("closed:") | not)) | map(sub(":"; " ")) | join(", ")' <<<"$NEW_KEYS")"
+            WHAT="$(jq -r 'map(select(test("^(closed|pr):") | not)) | map(sub(":"; " ")) | join(", ")' <<<"$NEW_KEYS")"
             SUBJECT="Review NOT approved, run still going: $LABEL ($WHAT)"
         fi
 
@@ -279,6 +335,18 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             fi
             [ -n "$PUBLISH" ] && echo "Publish:      $PUBLISH"
             echo "PR:           ${PR_URL:-none found}"
+            # What the pr-readiness order did with the build's draft PR.
+            if [ -n "$PR_URL" ] && [ "$STATUS" = closed ]; then
+                if [ -n "$READINESS" ]; then
+                    echo "PR readiness: $READINESS"
+                elif [ "$REVIEW" = "review approved" ]; then
+                    echo "PR readiness: no result from the pr-readiness order yet (it may be off, or the PR is no longer open)"
+                else
+                    echo "PR readiness: left a draft: review not approved"
+                fi
+            elif [ -n "$PR_URL" ]; then
+                echo "PR readiness: the PR stays a draft while the run is going"
+            fi
             [ -n "$ART_ROOT" ] && echo "Artifacts:    $ART_ROOT"
         )"
 

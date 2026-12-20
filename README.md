@@ -11,7 +11,7 @@ apply to every agent.
 |---|---|---|
 | [gc](packs/gc) | `gc` | gascity's worker roles and build formulas, plus gc's core pack, with a tier and effort for every agent |
 | [bd](packs/bd) | `bd` | gc's beads pack (the bead stores and their maintenance), with a tier and effort for its agent |
-| [house](packs/house) | `house` | what the tier names mean on each provider, the mayor, house rules for every agent, and maintenance orders |
+| [house](packs/house) | `house` | what the tier names mean on each provider, the mayor, house rules for every agent, draft pull requests marked ready once their build is done, and maintenance orders |
 | [compound-engineering](packs/compound-engineering) | `compound-engineering` | Optional. Every Inc.'s Compound Engineering build workflow, with a tier and effort for every agent |
 
 A city imports `gc`, `bd` and `house` together, and can add
@@ -26,20 +26,20 @@ these exact names.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.19.0"
+   version = "0.20.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.19.0"
+   version = "0.20.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.19.0"
+   version = "0.20.0"
 
    # optional
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.19.0"
+   version = "0.20.0"
    ```
 
 2. Run `gc import install`.

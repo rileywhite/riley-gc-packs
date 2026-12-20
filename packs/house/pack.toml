@@ -24,7 +24,7 @@
 
 [pack]
 name = "house"
-version = "0.19.0"
+version = "0.20.0"
 schema = 2
 description = "House style for a Gas City: provider-agnostic capability tiers and a mayor."
 
@@ -363,6 +363,14 @@ label = "Max"
 [[patches.agent]]
 name = "mayor"
 option_defaults = { model = "engineer", effort = "high" }
+
+# Settles the pull request readiness cases the pr-readiness order cannot
+# decide alone. Each case is bounded and arrives with its evidence prepared,
+# and the steward holds or escalates when unsure instead of thinking longer,
+# so an operator at medium effort is enough. Only unclear cases reach it.
+[[patches.agent]]
+name = "pr-steward"
+option_defaults = { model = "operator", effort = "medium" }
 
 # Scoped to the city for the same reason the mayor agent is: without it the
 # session is expanded per rig and then disabled, because its city-scoped

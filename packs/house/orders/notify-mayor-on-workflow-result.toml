@@ -1,6 +1,7 @@
 # notify-mayor-on-workflow-result mails the mayor when a top-level workflow
 # run finishes, or when one of its reviews ends without approval while the
-# run is still going.
+# run is still going. It also mails when a run's pull request is marked
+# ready after the run's notice, merges, or closes without merging.
 #
 # Gas City records a run's result on its workflow root bead and tells no one,
 # so a coordinator that only acts when prompted learns of finished builds
@@ -16,7 +17,7 @@
 # mechanical, so it runs as exec with no agent. See
 # assets/scripts/notify-mayor-on-workflow-result.sh.
 [order]
-description = "Mail the mayor when a workflow run finishes or a review ends unapproved"
+description = "Mail the mayor when a workflow run finishes, a review ends unapproved, or its PR goes ready, merges or closes"
 trigger = "cooldown"
 interval = "2m"
 timeout = "5m"

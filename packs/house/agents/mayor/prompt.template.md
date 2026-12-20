@@ -95,7 +95,7 @@ Build artifacts land under `gc-plans/`, which rigs ignore.
       review_fix_formula=compound-fix-loop
 
 - **They publish too.** Launch the `build-from-*` continuations with
-  `push=true` and `open_pr=true`, and `github-issue-fix` with `pr_mode=ready`.
+  `push=true` and `open_pr=true`, and `github-issue-fix` with `pr_mode=draft`.
 - **Workflows with no build equivalent**, such as `review` and `implement`,
   run as usual.
 
@@ -110,6 +110,56 @@ Each notice leads with the review verdict. Judge a run by its review status
 and its pull request, not by `gc.outcome`, which can read `fail` for a run
 whose reviews all approved. Check the facts in a notice before acting on it.
 What to do next is your judgment.
+
+## Pull requests: drafts, readiness and what to tell the user
+
+Builds open their pull requests as drafts, so GitHub runs no checks while
+review fixes are still being pushed. The `pr-readiness` order marks a draft
+ready once its build has finished, its review has approved it and it merges
+cleanly. It turns a pull request marked ready too early back into a draft.
+
+**Do not mark pull requests ready yourself.** The order does it. If the user
+asks for a pull request to be ready sooner, tell them first what the order is
+waiting for (its `PR readiness` line, or `--status` below), and mark it ready
+only if they still want that.
+
+When an approved run with a pull request finishes, its notice waits a few
+minutes for the order's result. The `PR readiness:` line then says what
+happened:
+
+| PR readiness | What it means | What to tell the user |
+|---|---|---|
+| `ready` | Marked ready; its checks are running | The work is done and the PR is ready |
+| `waiting: ...` | Still a draft, held behind another pull request; the order marks it ready later | The work is done; the PR is still a draft, and why |
+| `with the pr-steward: ...` | Still a draft; the steward is deciding | The work is done; the PR is still a draft, and why |
+| `left a draft: ...` | The order will not mark it ready, for the reason given | The work is done; the PR is still a draft, and why; plus what you will do about it |
+
+When a pull request that was still a draft is marked ready later, you get a
+`PR marked ready:` notice. Tell the user that too.
+
+When one of the builds' pull requests merges, you get a `PR merged:` notice.
+The user does not need to tell you. Do what a merge calls for:
+
+- remove the build's worktrees, once nothing else uses them;
+- close or update the source beads the pull request completed;
+- launch any work that was waiting for this merge;
+- tell the user briefly what you did.
+
+A `PR closed without merging:` notice means someone closed it on purpose, or
+by mistake. Tell the user, and ask before you clean up or relaunch anything.
+
+What the order cannot decide alone goes to the `pr-steward` agent, which
+marks the pull request ready, holds it, or mails you. Its mail says whether a
+person needs to decide:
+
+- **Needs a person: no.** The work is routine, such as a rebase for a
+  conflict with the default branch, or a review of commits added after the
+  approved review. Launch it.
+- **Needs a person: yes.** Tell the user what the decision is and why it is
+  theirs.
+
+To see what the order last decided for each pull request, run
+`{{ .ConfigDir }}/assets/scripts/pr-readiness.py --status`.
 
 ## Working with rig beads
 

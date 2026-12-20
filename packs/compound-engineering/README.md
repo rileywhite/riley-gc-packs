@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.19.0"
+   version = "0.20.0"
    ```
 
 2. Run `gc import install`.
@@ -112,6 +112,11 @@ Why some agents sit where they do:
   down, such as project conventions or earlier comments, are operators.
 - **The selector is an operator, not a custodian.** Upstream calls it a cheap
   gate, but a wrong skip silently drops a lane such as security.
+
+`ce-work` and `ce-pr-comment-resolver`, which can open pull requests, also
+get the house pack's `draft-prs` rule: open pull requests as drafts and leave
+marking them ready to the house `pr-readiness` order. See
+[Draft pull requests and readiness](../house#draft-pull-requests-and-readiness).
 
 To change an agent for your city, patch it from `city.toml` by its full name,
 for example `compound-engineering.ce-security-reviewer`.
