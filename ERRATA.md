@@ -20,9 +20,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
 |---|---|---|---|---|
 | 1 | Plan-review setup never writes the `<review-context>` block, so three plan reviewers get no `Document type:` or `Origin:` | [gascity-packs#685](https://github.com/gastownhall/gascity-packs/issues/685) (closed 2026-12-08, no change landed) | compound-engineering fragment `ce-plan-review-context` | 0.15.0 |
 | 2 | `gc claim` can hand a worker a graph.v2 workflow root (a latch) instead of a ready step | [gascity#7436](https://github.com/gastownhall/gascity/issues/7436), [gascity#6461](https://github.com/gastownhall/gascity/issues/6461) (both open) | house fragment `gc-lane-notes` | 0.25.0 |
-| 3 | Build artifacts use relative `gc-plans/...` paths, but item worktrees have no `gc-plans/`, so some lanes write their artifacts inside the item worktree | none filed | house fragment `gc-lane-notes` | 0.25.0 |
-| 4 | The review-fix step (`apply-review-findings`) names no case for "the report asked for changes and every required fix is applied" | none filed | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
-| 5 | On a re-run, the previous run's artifacts sit at the paths the new run records, and the artifact check accepts them | none filed | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
+| 3 | Build artifacts use relative `gc-plans/...` paths, but item worktrees have no `gc-plans/`, so some lanes write their artifacts inside the item worktree | [gascity-packs#700](https://github.com/gastownhall/gascity-packs/issues/700) (open) | house fragment `gc-lane-notes` | 0.25.0 |
+| 4 | The review-fix step (`apply-review-findings`) names no case for "the report asked for changes and every required fix is applied" | [gascity-packs#701](https://github.com/gastownhall/gascity-packs/issues/701) (open) | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
+| 5 | On a re-run, the previous run's artifacts sit at the paths the new run records, and the artifact check accepts them | [gascity-packs#702](https://github.com/gastownhall/gascity-packs/issues/702) (open) | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
 
 ### 1. Plan reviewers get their review context
 
@@ -54,8 +54,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
 - **Workaround:** `gc-lane-notes` tells workers to use absolute artifact paths,
   and to look under `worktrees/<item id>/gc-plans/` before calling a lane's
   artifact missing.
-- **Remove when:** upstream resolves artifact paths against the rig root.
-  File an upstream issue first.
+- **Remove when:** upstream fixes #700, so lanes write under the rig root.
+  Remove that paragraph from `gc-lane-notes`.
 
 ### 4. The fix step's missing case
 
@@ -65,8 +65,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
 - **Workaround:** `ce-review-loop-notes` states the case: close `iterate` and
   `draft`, unless the report itself allows approval; name the commit the next
   round reviews.
-- **Remove when:** upstream's `apply-review-findings` step names the case.
-  File an upstream issue first.
+- **Remove when:** upstream fixes #701, so `apply-review-findings` names the
+  case. Remove that section from `ce-review-loop-notes`.
 
 ### 5. Re-runs and stale artifacts
 
@@ -76,8 +76,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
 - **Workaround:** `ce-review-loop-notes` tells the implement and fix steps to
   always write their own summary, and the plan-review synthesizer to compare a
   re-run's artifacts with the previous run's.
-- **Remove when:** upstream ties artifacts to their run, for example by
-  checking the workflow id. File an upstream issue first.
+- **Remove when:** upstream fixes #702, so the artifact check rejects another
+  run's file. Remove that section from `ce-review-loop-notes`.
 
 ## How to remove a workaround
 
