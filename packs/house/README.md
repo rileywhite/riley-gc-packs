@@ -23,15 +23,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.18.0"
+   version = "0.19.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.18.0"
+   version = "0.19.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.18.0"
+   version = "0.19.0"
    ```
 
 2. Run `gc import install`.
@@ -61,8 +61,8 @@ of 2026-11-21.
 | Tier | For agents that | Claude | Codex | Gemini |
 |---|---|---|---|---|
 | principal | set the direction everything downstream builds on | claude-fable-5-2 | gpt-6.2-astra | gemini-3.1-pro-preview |
-| engineer | plan, build and review the work | claude-opus-5-5 | gpt-6.2-sol | gemini-3.8-flash |
-| operator | run a defined procedure | claude-sonnet-5-5 | gpt-6.1-terra | gemini-3.8-flash |
+| engineer | plan and review the work | claude-opus-5-5 | gpt-6.2-sol | gemini-3.8-flash |
+| operator | carry out defined work | claude-sonnet-5-5 | gpt-6.1-terra | gemini-3.8-flash |
 | custodian | keep things running unattended | claude-haiku-5-5 | gpt-6-luna | gemini-3.5-flash-lite |
 
 An agent with no tier set gets the provider default: `operator` at medium
@@ -150,7 +150,7 @@ removed in 0.10.0. If a city patch still uses one, rename it to `principal`,
 | gap-analyst | gc | rig | engineer | high |
 | quality-judge | gc | rig | engineer | high |
 | review-synthesizer | gc | rig | engineer | medium |
-| implementation-worker | gc | rig | engineer | xhigh |
+| implementation-worker | gc | rig | operator | xhigh |
 | control-dispatcher | gc | both | operator | low |
 | run-operator | gc | rig | operator | low |
 | publisher | gc | rig | operator | low |
@@ -167,9 +167,12 @@ Why some agents sit where they do:
 - **The requirements planner and design author are principals.** Each runs
   once per build, and the whole build implements what they decide. The planner
   runs at medium effort because it works with a person in the loop.
-- **The mayor and the implementation worker stay engineers.** Both matter a
-  great deal, but one runs continuously and the other once per work item, so
-  the top tier's price would land on the largest costs.
+- **The mayor is an engineer.** It matters a great deal, but it runs
+  continuously, so the top tier's price would land on the largest cost.
+- **The implementation worker is an operator at `xhigh` effort.** Engineers
+  plan and decompose each item before it starts and review every change
+  after, so the worker builds defined work. It is also the highest-volume
+  agent, so its tier sets most of a city's cost.
 - **`gap-analyst` and `quality-judge` are engineers, not operators.** Finding
   what is missing is harder than checking what is there, and the quality gate
   fails when it is unsure.

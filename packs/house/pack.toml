@@ -24,7 +24,7 @@
 
 [pack]
 name = "house"
-version = "0.18.0"
+version = "0.19.0"
 schema = 2
 description = "House style for a Gas City: provider-agnostic capability tiers and a mayor."
 
@@ -45,8 +45,8 @@ append_fragments = ["plain-language"]
 #
 #   principal  sets the direction everything     fable-5.2  / gpt-6.2-astra / 3.1-pro-preview
 #              downstream builds on
-#   engineer   plans, builds and reviews work    opus-5.5   / gpt-6.2-sol   / 3.8-flash
-#   operator   runs a defined procedure          sonnet-5.5 / gpt-6.1-terra / 3.8-flash
+#   engineer   plans and reviews work            opus-5.5   / gpt-6.2-sol   / 3.8-flash
+#   operator   carries out defined work          sonnet-5.5 / gpt-6.1-terra / 3.8-flash
 #   custodian  keeps things running unattended   haiku-5.5  / gpt-6-luna    / 3.5-flash-lite
 #
 # Model ids are current as of 2026-11-21.
