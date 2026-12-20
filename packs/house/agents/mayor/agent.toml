@@ -4,3 +4,23 @@ description = "City coordinator: plans work, manages rigs and agents, dispatches
 # the city, because agents from an imported pack are rig-expanded unless
 # they say otherwise. A city wants exactly one mayor.
 scope = "city"
+
+# Hand off before idle compaction does it for you. The mayor's role prompt is
+# the session's first message, so each compaction replaces it with a
+# summary, and gc's startup hook does not put it back. Claude Code compacts a
+# session that sits idle for about an hour once its context passes roughly
+# 200K tokens, and gc's default warnings (60% and 80% of a 1M window) come far
+# later. Measuring against 200K makes the warnings come first, so the mayor
+# writes its own handoff note and restarts with its full, current prompt.
+# The warnings arrive with a prompt (a message, notice or nudge), so a mayor
+# left idle above the limit is still compacted; that is the fallback.
+[context_advisory]
+window_tokens = 200000
+
+[[context_advisory.tiers]]
+threshold = 70
+message = "Context: {{.UsedK}} of the {{.WindowK}} where idle compaction starts summarising this session. Finish what is in flight, keep orders and decisions in memories, and hand off at the next quiet point (see Handoff in your prompt)."
+
+[[context_advisory.tiers]]
+threshold = 85
+message = "Context: {{.UsedK}} of {{.WindowK}}. Hand off now, at the next clean point: write the handoff note described under Handoff in your prompt, then run gc handoff. Do not stop in the middle of a step."

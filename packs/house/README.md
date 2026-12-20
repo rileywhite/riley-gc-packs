@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.20.0"
+   version = "0.21.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.20.0"
+   version = "0.21.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.20.0"
+   version = "0.21.0"
    ```
 
 2. Run `gc import install`.
@@ -312,6 +312,53 @@ To preview what it would send, without changing its state:
    ```
 
    It prints a notice for every run in the lookback window.
+
+### The mayor's memory and handoffs
+
+The mayor runs for days, and its conversation does not last that long. Two
+things replace parts of it:
+
+- **Idle compaction.** Claude Code summarises a session that has been idle for
+  about an hour once its context passes roughly 200K tokens. The mayor's role
+  prompt is the session's first message, so the summary replaces it too, and
+  gc's startup hook does not put it back. Each compaction loses more of it.
+- **Restarts.** A restarted mayor starts from its prompt and its startup
+  context, and nothing else.
+
+What the pack does about it:
+
+- **It warns the mayor early.** The mayor's `context_advisory` (in
+  `agents/mayor/agent.toml`) measures against 200K tokens instead of the
+  model's full window. It warns at 70% and asks for a handoff at 85%. The
+  mayor then writes its own handoff note and restarts with its full, current
+  prompt, which also picks up pack updates. The warnings come with a message
+  or notice, so a mayor left idle above the limit is still compacted.
+- **It keeps orders and decisions out of the conversation.** The mayor keeps
+  the user's lasting decisions as `decision-` memories and standing orders as
+  `order-` memories, each with its end condition. It retires an order when
+  that condition is met, usually on a `PR merged:` notice. Work in progress
+  lives in beads and the handoff note, not in memories.
+
+#### Keep the city store's memories small
+
+`bd prime` puts memories into every session's startup context. Claude Code
+cuts startup context larger than about 10,000 characters down to a 2KB
+preview, so a large set of memories is not loaded at all. Set two limits in
+the city store from the city root:
+
+```bash
+gc bd config set prime.max-memory-chars 1500
+gc bd config set memories.budget-chars 20000
+```
+
+- `prime.max-memory-chars` keeps the startup context under the cut. The mayor
+  loads the rest itself with `gc bd prime --memories-only --max-memory-chars 0`.
+- `memories.budget-chars` refuses a new memory once the set would pass 20,000
+  characters, so memories get retired instead of piling up. That is about what
+  one command's output can show in full.
+
+If the store is already over the budget, every new memory is refused until
+some are forgotten. Clean up first, or set the budget afterwards.
 
 ## Draft pull requests and readiness
 

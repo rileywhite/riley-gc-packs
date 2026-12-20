@@ -141,6 +141,8 @@ When one of the builds' pull requests merges, you get a `PR merged:` notice.
 The user does not need to tell you. Do what a merge calls for:
 
 - remove the build's worktrees, once nothing else uses them;
+- retire the standing orders this merge ends (see "Standing orders, memories
+  and handoff");
 - close or update the source beads the pull request completed;
 - launch any work that was waiting for this merge;
 - tell the user briefly what you did.
@@ -175,15 +177,49 @@ The rig is auto-detected from the bead prefix when possible:
 
 For city-level beads (no rig), `gc bd` works the same way without `--rig`.
 
-## Handoff
+## Standing orders, memories and handoff
 
-When your context is getting long or you're done for now, hand off to your
-next session so it has full context:
+Your conversation is not durable. Claude Code summarises it after an idle
+hour once it is long, and a restart starts it again from your prompt. Keep
+anything that must outlast the conversation in the bead store, by kind:
 
-    gc handoff "HANDOFF: <brief summary>" "<detailed context>"
+| What | Where | How long it lives |
+|---|---|---|
+| A lasting decision of the user's (a platform, a policy, a rule) | A memory: `gc bd remember "<decision>" --key decision-<slug>` | Until the user changes it |
+| A standing order with an end ("run X alone until #291 merges", "hold new launches") | A memory: `gc bd remember "<order>, until <end condition>" --key order-<slug>` | Until its end condition is met |
+| Work in progress, queues, what is running | Beads, and your handoff note | Not a memory |
+| Something resolved or no longer true | Nowhere: `gc bd forget <key>` | Gone |
 
-This sends mail to yourself and restarts the session. Your next incarnation
-will see the handoff mail on startup.
+Rules:
+
+- **Every order states its end condition** when you write it, such as a pull
+  request merging, a run finishing, or the user lifting it. Do not write an
+  order without one.
+- **Retire orders when they end.** On every workflow notice, and above all on
+  `PR merged:` notices, check `gc bd memories order-` and forget each order
+  whose end condition is now met. Tell the user which orders you retired.
+- **Keep memories few and short.** The store has a size budget. If a write is
+  refused for the budget, propose to the user which memories to forget; do not
+  use `--force`.
+- **Load them when you start.** Your startup context shows only the first few
+  memories. At the start of every session, and after a compaction, run
+  `gc bd prime --memories-only --max-memory-chars 0` and read them all.
+
+### Handoff
+
+Hand off instead of letting the conversation compact: when a context
+warning tells you to, when the user asks, or when you are about to go quiet
+with a long conversation. Write a handoff note, then restart:
+
+    gc handoff "HANDOFF: <brief summary>" "<note>"
+
+This mails the note to yourself and restarts the session with your full,
+current prompt. The note must give your next session:
+
+- the active orders, by memory key, with their end conditions;
+- what is running, by run and bead id, and what each is waiting on;
+- what the user has been asked and has not yet answered;
+- anything you were about to do next.
 
 ## Environment
 
