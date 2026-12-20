@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.24.0"
+   version = "0.25.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.24.0"
+   version = "0.25.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.24.0"
+   version = "0.25.0"
    ```
 
 2. Run `gc import install`.
@@ -213,6 +213,22 @@ Two kinds of agent do not get it:
 - gc's built-in `claude`, `codex` and `gemini` fallback workers cannot be
   patched from a pack. A city that uses them needs its own
   `[agent_defaults] append_fragments = ["plain-language"]`.
+
+## Rules for working in a Gas City lane
+
+The `gc-lane-notes` fragment (`template-fragments/gc-lane-notes.template.md`)
+gives workers rules that earlier runs learned the hard way:
+
+- what to do when `gc claim` hands over a workflow root instead of a step;
+- not to end a turn to wait for a background job;
+- that item worktrees have no `gc-plans/`, so artifacts need absolute paths;
+- how to read `gc bd --json` output safely;
+- to read the formula files before saying how a stage runs.
+
+Every agent in `gc` and `compound-engineering` that has a prompt appends it
+in its patch. The mayor and `bd`'s dog do not: they do not claim workflow
+steps. Some rules work around a known defect; the repository's
+[ERRATA.md](../../ERRATA.md) lists them and says when each can go.
 
 ## The mayor
 

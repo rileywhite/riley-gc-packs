@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.24.0"
+   version = "0.25.0"
    ```
 
 2. Run `gc import install`.
@@ -170,6 +170,22 @@ use the block instead. The fragment applies only to plan review, because
    delete the fragment file and the note above those patches.
 3. Remove this section. Bump every pack's version together and tag the
    release.
+
+This is ERRATA 1 in the repository's [ERRATA.md](../../ERRATA.md).
+
+### Review-loop notes
+
+`ce-work`, which runs the review-fix step, and the plan-review and code-review
+synthesizers append this pack's `ce-review-loop-notes` fragment. It covers two
+defects listed in [ERRATA.md](../../ERRATA.md):
+
+- **ERRATA 4:** the review-fix step names no verdict for "every required fix
+  applied". The fragment says to close `iterate` unless the report itself
+  allows approval, and to name the commit the next round reviews.
+- **ERRATA 5:** on a re-run, the previous run's artifacts can pass the
+  artifact check. The fragment says to always write a fresh summary, and has
+  the plan-review synthesizer compare a re-run's artifacts with the previous
+  run's.
 
 ## Upstream fix
 
