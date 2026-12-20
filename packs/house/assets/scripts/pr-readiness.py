@@ -164,9 +164,20 @@ def bd(rig, *args):
     return ["gc", "bd", "--rig", rig, *args] if rig else ["gc", "bd", *args]
 
 
+class StoreError(Exception):
+    """A bead list failed. Acting on an empty list instead could, for
+    example, mistake a running build for a finished one."""
+
+
 def bd_list(rig, *args):
-    rc, out, _ = run(bd(rig, "list", *args, "--json"), cwd=CITY)
-    return as_list(parse_json(out, [])) if rc == 0 else []
+    """gc bd list <args> --json. Raises StoreError if the list fails."""
+    cmd = bd(rig, "list", *args, "--json")
+    rc, out, err = run(cmd, cwd=CITY)
+    data = parse_json(out, None) if rc == 0 else None
+    if data is None:
+        detail = (err or out).strip().replace("\n", " ")[-300:]
+        raise StoreError(f"{' '.join(cmd)} failed (exit {rc}): {detail}")
+    return as_list(data)
 
 
 def bd_show(rig, bead_id):
@@ -281,10 +292,10 @@ def builds(rig, rig_path, repo):
     since = (datetime.datetime.now(datetime.timezone.utc)
              - datetime.timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     roots = {}
-    for b in bd_list(rig, "list", "--metadata-field", "gc.kind=workflow",
+    for b in bd_list(rig, "--metadata-field", "gc.kind=workflow",
                      "--status", "open,in_progress,blocked", "--limit", "0"):
         roots[b["id"]] = b
-    for b in bd_list(rig, "list", "--all", "--metadata-field", "gc.kind=workflow",
+    for b in bd_list(rig, "--all", "--metadata-field", "gc.kind=workflow",
                      "--closed-after", since, "--limit", "0"):
         roots.setdefault(b["id"], b)
     roots = {i: b for i, b in roots.items() if not meta(b).get("gc.source_anchor_id")}
@@ -313,7 +324,7 @@ def builds(rig, rig_path, repo):
 
     # Item worktrees: each drain row names a member (source anchor) and the
     # item workflow that ran in its worktree.
-    for d in bd_list(rig, "list", "--all", "--metadata-field", "gc.kind=drain", "--limit", "0"):
+    for d in bd_list(rig, "--all", "--metadata-field", "gc.kind=drain", "--limit", "0"):
         root = roots.get(meta(d).get("gc.root_bead_id", ""))
         if not root:
             continue
@@ -368,7 +379,7 @@ def review_verdict(rig, root):
         return "approved"
     # build-basic keeps its verdicts on "Finalize ... review" steps.
     outcomes = []
-    for c in bd_list(rig, "list", "--all", "--limit", "0", "--metadata-field", f"gc.root_bead_id={root['id']}"):
+    for c in bd_list(rig, "--all", "--limit", "0", "--metadata-field", f"gc.root_bead_id={root['id']}"):
         t = c.get("title", "")
         if re.match(r"^Finalize .*review", t, re.I) and not re.match(r"^Finalize scope for", t, re.I) \
                 and meta(c).get("gc.max_attempts") is not None:
@@ -383,7 +394,7 @@ def review_verdict(rig, root):
 def active_sessions(rig, root):
     sessions = set()
     for parent in [root["id"], *sorted(root.get("_item_roots", ()))]:
-        for c in bd_list(rig, "list", "--status", "in_progress", "--limit", "0",
+        for c in bd_list(rig, "--status", "in_progress", "--limit", "0",
                          "--metadata-field", f"gc.root_bead_id={parent}"):
             sid = c.get("assignee") or meta(c).get("gc.session_name")
             if sid:
@@ -434,7 +445,7 @@ def changed_files(rig_path, base, head):
 # ── city-store cases ────────────────────────────────────────────────────
 
 def open_cases():
-    return bd_list("", "list", "--label", LABEL, "--status", "open,in_progress", "--limit", "0")
+    return bd_list("", "--label", LABEL, "--status", "open,in_progress", "--limit", "0")
 
 
 def case_attempts(bead):
@@ -963,4 +974,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except StoreError as e:
+        warn(str(e))
+        sys.exit(1)
