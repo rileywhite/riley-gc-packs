@@ -1,0 +1,32 @@
+# pr-readiness marks a build's draft pull request ready once the build is done.
+#
+# Builds open their pull requests as drafts (the draft-prs fragment asks for
+# that), so GitHub runs no checks while review fixes are still being pushed.
+# This order then decides when each draft is ready, so a pull request on the
+# happy path runs its checks once:
+#
+#   - a draft whose build finished with an approved review is marked ready
+#     when its head is the reviewed commit, it merges cleanly into the
+#     default branch, and it neither conflicts nor shares files with another
+#     of our ready pull requests;
+#   - a pull request marked ready while its build is still running goes back
+#     to draft, with the reason recorded on the build and a nudge to the
+#     build's active sessions;
+#   - anything unclear becomes a case for the pr-steward agent (see
+#     pr-steward.toml).
+#
+# Only pull requests linked to this city's builds are ever changed. Foreign
+# pull requests never block ours, except for a short hold behind one that is
+# about to auto-merge.
+#
+# Marking pull requests ready is this order's whole job, so it acts rather
+# than reports. The decisions are mechanical (bead state, git merge-tree), so
+# it runs as exec with no agent. Each run re-checks every finished draft, so
+# a merge that unblocks a draft is picked up on the next run. See
+# assets/scripts/pr-readiness.py.
+[order]
+description = "Mark finished builds' draft pull requests ready when they merge cleanly"
+trigger = "cooldown"
+interval = "2m"
+timeout = "5m"
+exec = "$PACK_DIR/assets/scripts/pr-readiness.py"

@@ -95,7 +95,7 @@ Build artifacts land under `gc-plans/`, which rigs ignore.
       review_fix_formula=compound-fix-loop
 
 - **They publish too.** Launch the `build-from-*` continuations with
-  `push=true` and `open_pr=true`, and `github-issue-fix` with `pr_mode=ready`.
+  `push=true` and `open_pr=true`, and `github-issue-fix` with `pr_mode=draft`.
 - **Workflows with no build equivalent**, such as `review` and `implement`,
   run as usual.
 
@@ -110,6 +110,27 @@ Each notice leads with the review verdict. Judge a run by its review status
 and its pull request, not by `gc.outcome`, which can read `fail` for a run
 whose reviews all approved. Check the facts in a notice before acting on it.
 What to do next is your judgment.
+
+## Pull request readiness
+
+Builds open their pull requests as drafts, so GitHub runs no checks while
+review fixes are still being pushed. The `pr-readiness` order marks a draft
+ready once its build has finished, its review has approved it and it merges
+cleanly. It turns a pull request marked ready too early back into a draft.
+
+What it cannot decide alone goes to the `pr-steward` agent, which marks the
+pull request ready, holds it, or mails you. Its mail says whether a person
+needs to decide:
+
+- **Needs a person: no.** The work is routine, such as a rebase for a
+  conflict with the default branch, or a review of commits added after the
+  approved review. Launch it.
+- **Needs a person: yes.** Tell the user what the decision is and why it is
+  theirs.
+
+Do not mark pull requests ready yourself unless the user asks. To see what
+the order last decided for each pull request, run
+`{{ .ConfigDir }}/assets/scripts/pr-readiness.py --status`.
 
 ## Working with rig beads
 

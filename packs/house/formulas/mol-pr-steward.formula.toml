@@ -1,0 +1,22 @@
+description = """
+Settle the open pull request readiness cases.
+
+The pr-readiness order opened one or more cases it could not decide alone.
+Your prompt's "Settle the cases" section says how to read each case, decide
+and record the decision. When every case is settled, close this bead and run
+`gc runtime drain-ack`.
+"""
+formula = "mol-pr-steward"
+
+[[steps]]
+id = "settle"
+title = "Settle the open pull request readiness cases"
+description = """
+Follow your prompt's "Settle the cases" section:
+
+1. List the open cases with `pr-readiness.py --cases`.
+2. For each case, read its evidence with `pr-readiness.py --case <case>`.
+3. Decide, and record it with `pr-readiness.py --decide <case> ready|hold|escalate --reason "<why>"`.
+
+**Exit criteria:** every listed case has a decision, this bead is closed,
+and `gc runtime drain-ack` has run."""

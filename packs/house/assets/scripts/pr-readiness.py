@@ -1,0 +1,878 @@
+#!/usr/bin/env python3
+"""pr-readiness: mark a build's draft pull request ready once it is done.
+
+Builds open their pull requests as drafts (the house `draft-prs` fragment
+asks for that), so GitHub runs no checks on them while review fixes are still
+being pushed. This order decides when each draft is ready, so that a pull
+request on the happy path runs its checks once.
+
+Each run looks at every rig whose `origin` is on GitHub and does three
+things.
+
+1. Turns an early pull request back into a draft. A pull request that belongs
+   to a build still running, but is already marked ready, goes back to draft.
+   The reason is recorded on the build's workflow root, and the build's
+   active sessions get a nudge. If the same pull request is marked ready
+   early a second time, it is left alone and handed to the steward instead.
+
+2. Marks finished drafts ready. A draft whose build has finished, with an
+   approved review, is marked ready when all of these hold:
+   - its head is the commit the code review approved, where the build
+     records one (`gc.build.code_review_head`);
+   - it merges into the default branch without conflicts;
+   - it does not conflict with, or share files with, another of our pull
+     requests that is already ready.
+   Drafts are taken oldest build first, so when two of our drafts conflict,
+   the older one goes ready and the newer one waits for it to merge.
+
+3. Hands everything unclear to the pr-steward agent, as a judgement case: a
+   bead in the city store with the `pr-readiness` label. The `pr-steward`
+   order wakes the steward while a case is open.
+
+"Ours" means a pull request linked to one of this city's builds: its number
+appears in the build's metadata or publish artifact, or its branch is checked
+out in one of the build's item worktrees. Every other pull request is
+foreign. Foreign pull requests are never changed. They never block ours
+either: whoever merges first wins, and the other side rebases. The one
+exception is a foreign pull request that is about to merge (auto-merge is on):
+a draft that conflicts or shares files with it waits up to
+PR_READINESS_FOREIGN_HOLD_MIN minutes.
+
+Modes:
+  (none)                       the order: evaluate every rig and act
+  --needs-judgement            exit 0 when an open case awaits the steward
+                               (the pr-steward order's condition check)
+  --cases                      list open cases as JSON and count an attempt
+                               on each (the steward runs this first)
+  --case <bead>                print the evidence for one case
+  --decide <bead> <decision>   settle a case: ready, hold or escalate,
+                               with --reason (and --needs-person)
+  --status                     print what the last run decided per PR
+
+Environment (all optional):
+  PR_READINESS_DRY_RUN=1          print actions instead of taking them; the
+                                  state file is left untouched
+  PR_READINESS_LOOKBACK_DAYS      finished builds to consider (default 14)
+  PR_READINESS_FOREIGN_HOLD_MIN   hold behind an auto-merging foreign pull
+                                  request at most this long (default 30)
+  PR_READINESS_NOTICE_TO          the mayor's mail address; default: the
+                                  session whose template ends in "mayor"
+
+State: $GC_PACK_STATE_DIR/pr-readiness-state.json.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+LABEL = "pr-readiness"
+META = "house.pr_readiness."
+MAX_ATTEMPTS = 2
+NORMAL_REVIEW = {"", "draft", "ready", "pending", "running", "in_progress"}
+
+DRY = os.environ.get("PR_READINESS_DRY_RUN", "0") == "1"
+LOOKBACK_DAYS = int(os.environ.get("PR_READINESS_LOOKBACK_DAYS", "14") or 14)
+FOREIGN_HOLD_SECS = 60 * int(os.environ.get("PR_READINESS_FOREIGN_HOLD_MIN", "30") or 30)
+
+CITY = os.environ.get("GC_CITY") or os.environ.get("GC_CITY_PATH") or os.getcwd()
+STATE_DIR = os.environ.get("GC_PACK_STATE_DIR") or os.path.join(
+    os.environ.get("GC_CITY_RUNTIME_DIR") or os.path.join(CITY, ".gc", "runtime"), "packs", "house")
+STATE_FILE = os.path.join(STATE_DIR, "pr-readiness-state.json")
+
+NOW = int(time.time())
+FAILED = False
+
+
+def log(msg):
+    print(f"pr-readiness: {msg}", flush=True)
+
+
+def warn(msg):
+    global FAILED
+    FAILED = True
+    print(f"pr-readiness: {msg}", file=sys.stderr, flush=True)
+
+
+# ── process helpers ─────────────────────────────────────────────────────
+
+def run(args, cwd=None, timeout=180):
+    """Run a command. Returns (returncode, stdout, stderr); never raises."""
+    try:
+        p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+
+
+def act(desc, args, cwd=None):
+    """Run a command that changes something. In dry-run mode only print it."""
+    if DRY:
+        log(f"WOULD {desc}: {' '.join(args)}")
+        return True, ""
+    rc, out, err = run(args, cwd=cwd)
+    if rc != 0:
+        warn(f"{desc} failed (exit {rc}): {err.strip() or out.strip()}")
+        return False, out
+    return True, out
+
+
+def parse_json(text, default):
+    try:
+        return json.loads(text)
+    except (ValueError, TypeError):
+        return default
+
+
+def as_list(v):
+    if isinstance(v, list):
+        return v
+    if isinstance(v, dict):
+        for k in ("issues", "items", "beads", "sessions", "rigs"):
+            if isinstance(v.get(k), list):
+                return v[k]
+        return [v]
+    return []
+
+
+def bd(rig, *args):
+    """gc bd scoped to a rig store, or the city store when rig is empty."""
+    return ["gc", "bd", "--rig", rig, *args] if rig else ["gc", "bd", *args]
+
+
+def bd_list(rig, *args):
+    rc, out, _ = run(bd(rig, "list", *args, "--json"), cwd=CITY)
+    return as_list(parse_json(out, [])) if rc == 0 else []
+
+
+def bd_show(rig, bead_id):
+    rc, out, _ = run(bd(rig, "show", bead_id, "--json"), cwd=CITY)
+    items = as_list(parse_json(out, [])) if rc == 0 else []
+    return items[0] if items else None
+
+
+def meta(bead):
+    return (bead or {}).get("metadata") or {}
+
+
+def gh_json(args):
+    rc, out, err = run(["gh", *args])
+    if rc != 0:
+        return None, err.strip()
+    return parse_json(out, None), ""
+
+
+def git(repo_dir, *args, timeout=180):
+    return run(["git", "-C", repo_dir, *args], timeout=timeout)
+
+
+# ── state ───────────────────────────────────────────────────────────────
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            s = json.load(f)
+        if isinstance(s, dict):
+            s.setdefault("repos", {})
+            s.setdefault("prs", {})
+            s.setdefault("stuck", {})
+            return s
+    except (OSError, ValueError):
+        pass
+    return {"repos": {}, "prs": {}, "stuck": {}}
+
+
+def save_state(state):
+    if DRY:
+        return
+    os.makedirs(STATE_DIR, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=STATE_DIR, prefix="pr-readiness-state.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, STATE_FILE)
+
+
+# ── rigs, repositories and pull requests ────────────────────────────────
+
+GITHUB_RE = re.compile(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+
+
+def rigs():
+    rc, out, _ = run(["gc", "rig", "list", "--json"], cwd=CITY)
+    data = parse_json(out, {}) if rc == 0 else {}
+    result = []
+    for r in as_list(data.get("rigs") if isinstance(data, dict) else data):
+        if r.get("hq") or not r.get("path"):
+            continue
+        result.append((r.get("name", ""), r["path"]))
+    return result
+
+
+def github_repo(path):
+    # The configured URL, before any insteadOf rewriting.
+    rc, out, _ = git(path, "config", "--get", "remote.origin.url")
+    m = GITHUB_RE.search(out.strip()) if rc == 0 else None
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def default_branch(state, repo):
+    cached = state["repos"].get(repo) or {}
+    if cached.get("default_branch") and NOW - cached.get("checked", 0) < 86400:
+        return cached["default_branch"]
+    data, _ = gh_json(["repo", "view", repo, "--json", "defaultBranchRef"])
+    name = ((data or {}).get("defaultBranchRef") or {}).get("name") or cached.get("default_branch")
+    if name:
+        state["repos"][repo] = {"default_branch": name, "checked": NOW}
+    return name
+
+
+def open_prs(repo, base):
+    data, err = gh_json(["pr", "list", "-R", repo, "--state", "open", "--base", base, "--limit", "200",
+                         "--json", "number,isDraft,headRefName,headRefOid,url,autoMergeRequest,"
+                                   "isCrossRepository,title"])
+    if data is None:
+        warn(f"{repo}: cannot list pull requests: {err}")
+        return None
+    return {p["number"]: p for p in data}
+
+
+def pr_key(repo, number):
+    return f"{repo}#{number}"
+
+
+# ── builds ──────────────────────────────────────────────────────────────
+
+def pr_numbers_in(text, repo):
+    owner, name = repo.split("/", 1)
+    pat = re.compile(r"github\.com/" + re.escape(owner) + "/" + re.escape(name) + r"/pull/(\d+)", re.I)
+    return [int(n) for n in pat.findall(text or "")]
+
+
+PR_KEY_RE = re.compile(r"(^|[._])(pr|pr_url|work_pr|publish_pr_url)$")
+
+
+def builds(rig, rig_path, repo):
+    """Top-level workflow roots of this rig, open or recently closed."""
+    since = (datetime.datetime.now(datetime.timezone.utc)
+             - datetime.timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    roots = {}
+    for b in bd_list(rig, "list", "--metadata-field", "gc.kind=workflow",
+                     "--status", "open,in_progress,blocked", "--limit", "0"):
+        roots[b["id"]] = b
+    for b in bd_list(rig, "list", "--all", "--metadata-field", "gc.kind=workflow",
+                     "--closed-after", since, "--limit", "0"):
+        roots.setdefault(b["id"], b)
+    roots = {i: b for i, b in roots.items() if not meta(b).get("gc.source_anchor_id")}
+
+    for b in roots.values():
+        m = meta(b)
+        nums = []
+        # Only keys that name the build's own pull request; free text can
+        # mention other pull requests.
+        for k, v in m.items():
+            if isinstance(v, str) and PR_KEY_RE.search(k):
+                nums += pr_numbers_in(v, repo)
+        art = m.get("gc.build.publish_artifact_path") or ""
+        if art:
+            art = art if os.path.isabs(art) else os.path.join(rig_path, art)
+            try:
+                with open(art, errors="replace") as f:
+                    found = pr_numbers_in(f.read(), repo)
+                if found:
+                    nums.append(found[-1])
+            except OSError:
+                pass
+        b["_prs"] = set(nums)
+        b["_members"] = set()
+        b["_item_roots"] = set()
+
+    # Item worktrees: each drain row names a member (source anchor) and the
+    # item workflow that ran in its worktree.
+    for d in bd_list(rig, "list", "--all", "--metadata-field", "gc.kind=drain", "--limit", "0"):
+        root = roots.get(meta(d).get("gc.root_bead_id", ""))
+        if not root:
+            continue
+        manifest = parse_json(meta(d).get("gc.drain_manifest.v1", ""), {}) or {}
+        for row in manifest.get("rows", []):
+            if row.get("member_id"):
+                root["_members"].add(row["member_id"])
+            if row.get("item_root_id"):
+                root["_item_roots"].add(row["item_root_id"])
+    return roots
+
+
+def worktree_branches(rig_path):
+    """branch name -> worktree directory name (the source anchor id)."""
+    rc, out, _ = git(rig_path, "worktree", "list", "--porcelain")
+    result, path = {}, None
+    for line in out.splitlines() if rc == 0 else []:
+        if line.startswith("worktree "):
+            path = line[len("worktree "):]
+        elif line.startswith("branch refs/heads/") and path:
+            result[line[len("branch refs/heads/"):]] = os.path.basename(path.rstrip("/"))
+    return result
+
+
+def map_ours(prs, roots, branches):
+    """pull request number -> the build root it belongs to."""
+    owner = {}
+    for num, pr in prs.items():
+        if pr.get("isCrossRepository"):
+            continue
+        matches = [r for r in roots.values() if num in r["_prs"]]
+        anchor = branches.get(pr.get("headRefName", ""))
+        if anchor:
+            matches += [r for r in roots.values() if anchor in r["_members"] and r not in matches]
+        if not matches:
+            continue
+        # Prefer a running build, then the most recently closed one.
+        matches.sort(key=lambda r: (r.get("status") != "closed", r.get("closed_at") or ""), reverse=True)
+        owner[num] = matches[0]
+    return owner
+
+
+def review_verdict(rig, root):
+    """approved, not-approved or unknown, read the way the notify order does."""
+    m = meta(root)
+    plan = m.get("gc.build.plan_review_status", "") or ""
+    code = m.get("gc.build.code_review_status", "") or ""
+    ok = {"approved", "reported"}
+    if (plan and plan not in NORMAL_REVIEW | ok) or (code and code not in NORMAL_REVIEW | ok):
+        return "not-approved"
+    if code in ok:
+        return "approved"
+    # build-basic keeps its verdicts on "Finalize ... review" steps.
+    outcomes = []
+    for c in bd_list(rig, "list", "--all", "--limit", "0", "--metadata-field", f"gc.root_bead_id={root['id']}"):
+        t = c.get("title", "")
+        if re.match(r"^Finalize .*review", t, re.I) and not re.match(r"^Finalize scope for", t, re.I) \
+                and meta(c).get("gc.max_attempts") is not None:
+            outcomes.append(meta(c).get("gc.outcome") or c.get("status"))
+    if outcomes and all(o == "pass" for o in outcomes):
+        return "approved"
+    if any(o == "fail" for o in outcomes):
+        return "not-approved"
+    return "unknown"
+
+
+def active_sessions(rig, root):
+    sessions = set()
+    for parent in [root["id"], *sorted(root.get("_item_roots", ()))]:
+        for c in bd_list(rig, "list", "--status", "in_progress", "--limit", "0",
+                         "--metadata-field", f"gc.root_bead_id={parent}"):
+            sid = c.get("assignee") or meta(c).get("gc.session_name")
+            if sid:
+                sessions.add(sid)
+    return sorted(sessions)
+
+
+# ── git checks ──────────────────────────────────────────────────────────
+
+def have_commit(rig_path, sha):
+    return git(rig_path, "cat-file", "-e", f"{sha}^{{commit}}")[0] == 0
+
+
+def ensure_commit(rig_path, sha, refspec):
+    """Fetch a commit's objects without creating or moving any ref."""
+    if have_commit(rig_path, sha):
+        return True
+    git(rig_path, "fetch", "--quiet", "--no-write-fetch-head", "origin", refspec)
+    return have_commit(rig_path, sha)
+
+
+def remote_head(rig_path, branch):
+    rc, out, _ = git(rig_path, "ls-remote", "origin", f"refs/heads/{branch}")
+    return out.split()[0] if rc == 0 and out.strip() else None
+
+
+def merge_conflicts(rig_path, a, b):
+    """Files that conflict when merging a and b, [] if clean, None on error."""
+    rc, out, _ = git(rig_path, "merge-tree", "--write-tree", "--name-only", "--no-messages", a, b)
+    if rc == 0:
+        return []
+    if rc == 1:
+        return [l for l in out.splitlines()[1:] if l.strip()]
+    return None
+
+
+_changed_cache = {}
+
+
+def changed_files(rig_path, base, head):
+    key = (rig_path, base, head)
+    if key not in _changed_cache:
+        rc, out, _ = git(rig_path, "diff", "--name-only", f"{base}...{head}")
+        _changed_cache[key] = set(out.split("\n")) - {""} if rc == 0 else set()
+    return _changed_cache[key]
+
+
+# ── city-store cases ────────────────────────────────────────────────────
+
+def open_cases():
+    return bd_list("", "list", "--label", LABEL, "--status", "open,in_progress", "--limit", "0")
+
+
+def case_attempts(bead):
+    try:
+        return int(meta(bead).get(META + "attempts", "0") or 0)
+    except ValueError:
+        return 0
+
+
+def fingerprint(kinds, head, involved, main_conflict):
+    raw = json.dumps([sorted(kinds), head, sorted(involved), bool(main_conflict)])
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def mayor_address():
+    to = os.environ.get("PR_READINESS_NOTICE_TO")
+    if to:
+        return to
+    rc, out, _ = run(["gc", "session", "list", "--json"], cwd=CITY)
+    for s in as_list(parse_json(out, [])) if rc == 0 else []:
+        if re.search(r"(^|\.)mayor$", s.get("template") or ""):
+            return s.get("alias") or s.get("name") or s.get("template")
+    return "mayor"
+
+
+def mail_mayor(subject, body, dedup):
+    return act("mail the mayor", ["gc", "mail", "send", mayor_address(), "--notify", "--dedup", dedup,
+                                  "-s", subject, "-m", body], cwd=CITY)[0]
+
+
+def close_case(bead_id, decision, reason):
+    act(f"record decision on {bead_id}", ["gc", "bd", "update", bead_id,
+                                          "--set-metadata", f"{META}decision={decision}",
+                                          "--set-metadata", f"{META}decided_at={iso(NOW)}"], cwd=CITY)
+    return act(f"close case {bead_id}", ["gc", "bd", "close", bead_id, "-r", reason], cwd=CITY)[0]
+
+
+def iso(ts):
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ── the order ───────────────────────────────────────────────────────────
+
+def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
+    repo = github_repo(rig_path)
+    if not repo:
+        return
+    base = default_branch(state, repo)
+    if not base:
+        warn(f"{repo}: cannot read the default branch")
+        return
+    prs = open_prs(repo, base)
+    if prs is None:
+        return
+    evaluated.add(repo)
+    for num in prs:
+        seen.add(pr_key(repo, num))
+    if not prs:
+        return
+
+    roots = builds(rig, rig_path, repo)
+    ours = map_ours(prs, roots, worktree_branches(rig_path))
+    if not ours:
+        return
+
+    def entry(num):
+        return state["prs"].setdefault(pr_key(repo, num), {})
+
+    def record_on_root(root, kv, comment):
+        args = bd(rig, "update", root["id"])
+        for k, v in kv.items():
+            args += ["--set-metadata", f"{k}={v}"]
+        act(f"record on {root['id']}", args, cwd=CITY)
+        act(f"comment on {root['id']}", bd(rig, "comments", "add", root["id"], comment), cwd=CITY)
+
+    def open_case(num, root, kinds, involved, main_conflict, facts):
+        pr = prs[num]
+        key = pr_key(repo, num)
+        fp = fingerprint(kinds, pr["headRefOid"], [f"{n}:{prs[n]['headRefOid']}" for n in involved],
+                         main_conflict)
+        e = entry(num)
+        if (e.get("case") or {}).get("fp") == fp:
+            return  # this exact situation was already handed over
+        old = cases_by_pr.get(key)
+        if old and meta(old).get(META + "fingerprint") == fp:
+            e["case"] = {"fp": fp, "bead": old["id"], "at": NOW}
+            return
+        if old:
+            close_case(old["id"], "superseded", "superseded: the situation changed; a new case replaces this one")
+            cases_by_pr.pop(key, None)
+        title = f"PR readiness: {key} needs a decision ({', '.join(kinds)})"
+        md = {META + "repo": repo, META + "pr": str(num), META + "rig": rig, META + "root": root["id"],
+              META + "kinds": ",".join(kinds), META + "head": pr["headRefOid"],
+              META + "involved": ",".join(str(n) for n in involved), META + "fingerprint": fp,
+              META + "attempts": "0"}
+        desc = (f"Pull request {pr['url']} (build {root['id']} in rig {rig}) needs a decision the "
+                f"pr-readiness order cannot make on its own.\n\n"
+                + "\n".join(f"- {f}" for f in facts)
+                + "\n\nThe pr-steward settles this case. Evidence: "
+                  "`pr-readiness.py --case <this bead>`.")
+        ok, out = act(f"open case for {key}", ["gc", "bd", "create", title, "-t", "task", "-l", LABEL,
+                                               "--metadata", json.dumps(md), "-d", desc, "--silent"], cwd=CITY)
+        if ok:
+            e["case"] = {"fp": fp, "bead": out.strip() or "(dry run)", "at": NOW}
+            log(f"{key}: case opened ({', '.join(kinds)})")
+
+    for num, root in ours.items():
+        running = root.get("status") != "closed"
+        entry(num)["status"] = ("draft, build running" if prs[num]["isDraft"] else "ready, build running") \
+            if running else ("draft, build finished" if prs[num]["isDraft"] else "ready")
+
+    # 1. Early-ready pull requests of running builds go back to draft.
+    for num, root in sorted(ours.items()):
+        pr = prs[num]
+        if root.get("status") == "closed" or pr["isDraft"]:
+            continue
+        e = entry(num)
+        if e.get("reverts", 0) >= 1:
+            e["status"] = "ready again, build running: case (ready-again-while-running)"
+            open_case(num, root, ["ready-again-while-running"], [], False,
+                      [f"It was turned back into a draft once already, and was marked ready again "
+                       f"while build {root['id']} is still running."])
+            continue
+        ok, _ = act(f"turn {pr_key(repo, num)} back into a draft",
+                    ["gh", "pr", "ready", str(num), "-R", repo, "--undo"])
+        if not ok:
+            continue
+        pr["isDraft"] = True
+        e["reverts"] = e.get("reverts", 0) + 1
+        e["status"] = "draft again, build running"
+        reason = (f"PR #{num} was marked ready while build {root['id']} was still running, so the "
+                  f"pr-readiness order turned it back into a draft. Leave it as a draft: when the build "
+                  f"finishes, the order marks it ready if it merges cleanly.")
+        record_on_root(root, {"gc.build.pr_draft_restored_at": iso(NOW),
+                              "gc.build.pr_draft_reason": "marked ready while the build was still running"},
+                       reason)
+        for sid in active_sessions(rig, root):
+            act(f"nudge {sid}", ["gc", "session", "nudge", sid, "--delivery", "wait-idle", reason], cwd=CITY)
+        log(f"{pr_key(repo, num)}: turned back into a draft (build {root['id']} still running)")
+
+    # 2. Finished drafts, oldest build first.
+    ready_ours = {n for n, r in ours.items() if not prs[n]["isDraft"]}
+    ready_foreign = {n for n, p in prs.items() if n not in ours and not p["isDraft"]}
+    candidates = sorted((n for n, r in ours.items() if prs[n]["isDraft"] and r.get("status") == "closed"),
+                        key=lambda n: ours[n].get("closed_at") or "")
+    if not candidates:
+        return
+
+    main = remote_head(rig_path, base)
+    if not main or not ensure_commit(rig_path, main, f"refs/heads/{base}"):
+        warn(f"{repo}: cannot fetch {base}")
+        return
+
+    for num in candidates:
+        pr, root = prs[num], ours[num]
+        key, e = pr_key(repo, num), entry(num)
+        if meta(root).get("gc.build.pr_ready_at"):
+            # It was marked ready once and someone made it a draft again.
+            e["status"] = "draft again after being marked ready: left alone"
+            continue
+        verdict = review_verdict(rig, root)
+        if verdict != "approved":
+            e["status"] = f"draft: review {verdict}"
+            continue
+        head = pr["headRefOid"]
+        if not ensure_commit(rig_path, head, f"refs/pull/{num}/head"):
+            warn(f"{key}: cannot fetch its head {head[:12]}")
+            continue
+
+        kinds, involved, facts = [], [], []
+        reviewed = meta(root).get("gc.build.code_review_head", "")
+        if reviewed and reviewed != head:
+            kinds.append("head-moved")
+            facts.append(f"Its head {head[:12]} is not the reviewed commit {reviewed[:12]}.")
+        main_conf = merge_conflicts(rig_path, main, head)
+        if main_conf is None:
+            warn(f"{key}: git merge-tree failed against {base}")
+            continue
+        if main_conf:
+            kinds.append("conflicts-with-main")
+            facts.append(f"It conflicts with {base} in: {', '.join(main_conf[:20])}.")
+        mine = changed_files(rig_path, main, head)
+
+        hold_for, overlaps = None, []
+        for other in sorted(ready_ours):
+            oh = prs[other]["headRefOid"]
+            if not ensure_commit(rig_path, oh, f"refs/pull/{other}/head"):
+                continue
+            conf = merge_conflicts(rig_path, oh, head)
+            if conf:
+                hold_for = hold_for or other
+            elif conf == [] and mine & changed_files(rig_path, main, oh):
+                overlaps.append(other)
+        foreign_notes, foreign_hold = [], None
+        for other in sorted(ready_foreign):
+            p = prs[other]
+            if not ensure_commit(rig_path, p["headRefOid"], f"refs/pull/{other}/head"):
+                continue
+            conf = merge_conflicts(rig_path, p["headRefOid"], head)
+            shared = mine & changed_files(rig_path, main, p["headRefOid"])
+            if conf or shared:
+                foreign_notes.append(f"#{other} ({'conflicts' if conf else 'shares files'})")
+                if p.get("autoMergeRequest") and foreign_hold is None:
+                    foreign_hold = other
+
+        if kinds:  # head moved or conflicts with main: needs a decision now
+            open_case(num, root, kinds, [], bool(main_conf), facts)
+            e["status"] = f"draft: case ({', '.join(kinds)})"
+            continue
+        if hold_for:
+            e["status"] = f"draft: waiting for our #{hold_for} to merge (they conflict)"
+            continue
+        if overlaps:
+            open_case(num, root, ["shares-files-with-ours"], overlaps, False,
+                      [f"It merges cleanly, but shares files with our ready "
+                       f"{', '.join('#' + str(n) for n in overlaps)}."])
+            e["status"] = "draft: case (shares-files-with-ours)"
+            continue
+        if foreign_hold:
+            hold = e.setdefault("foreign_hold", {})
+            since = hold.get(str(foreign_hold)) or NOW
+            hold[str(foreign_hold)] = since
+            if NOW - since < FOREIGN_HOLD_SECS:
+                e["status"] = f"draft: briefly waiting for auto-merging #{foreign_hold}"
+                continue
+
+        ok, _ = act(f"mark {key} ready", ["gh", "pr", "ready", str(num), "-R", repo])
+        if not ok:
+            continue
+        note = f"PR #{num} marked ready by the pr-readiness order: its build finished with an approved review"
+        note += f" and it merges cleanly into {base}"
+        note += (f"; it overlaps foreign pull requests {', '.join(foreign_notes)}, which never block it."
+                 if foreign_notes else ".")
+        record_on_root(root, {"gc.build.pr_ready_at": iso(NOW)}, note)
+        prs[num]["isDraft"] = False
+        ready_ours.add(num)
+        e["status"] = "ready"
+        if key in cases_by_pr:
+            close_case(cases_by_pr.pop(key)["id"], "resolved", "the pr-readiness order marked it ready")
+        log(f"{key}: marked ready")
+
+
+def run_order():
+    state = load_state()
+    cases = open_cases()
+    cases_by_pr = {}
+    for c in cases:
+        m = meta(c)
+        key = pr_key(m.get(META + "repo", ""), m.get(META + "pr", ""))
+        cases_by_pr[key] = c
+        # A case the steward could not settle twice goes to the mayor.
+        if case_attempts(c) >= MAX_ATTEMPTS and not state["stuck"].get(c["id"]):
+            body = (f"The pr-steward could not settle {c['id']} after {MAX_ATTEMPTS} attempts.\n\n"
+                    f"Case: {c.get('title', '')}\n\n{c.get('description', '')}")
+            if mail_mayor(f"PR readiness: {key} needs your decision", body, f"pr-readiness-stuck:{c['id']}"):
+                close_case(c["id"], "stuck", "the steward could not settle it; the mayor was told")
+                state["stuck"][c["id"]] = NOW
+                del cases_by_pr[key]
+
+    seen, evaluated = set(), set()
+    for rig, path in rigs():
+        try:
+            evaluate_rig(state, rig, path, cases_by_pr, seen, evaluated)
+        except Exception as e:  # keep going for the other rigs
+            warn(f"rig {rig}: {type(e).__name__}: {e}")
+
+    # Forget pull requests that are no longer open, and close their cases.
+    # Only repositories listed successfully this run count.
+    def gone(key):
+        return key.split("#")[0] in evaluated and key not in seen
+    for key in list(state["prs"]):
+        if gone(key):
+            del state["prs"][key]
+        elif key in seen:
+            state["prs"][key]["seen"] = NOW
+    for key, c in cases_by_pr.items():
+        if gone(key):
+            close_case(c["id"], "gone", "the pull request is no longer open")
+    state["stuck"] = {k: v for k, v in state["stuck"].items() if NOW - v < 30 * 86400}
+    save_state(state)
+    return 1 if FAILED else 0
+
+
+# ── steward support ─────────────────────────────────────────────────────
+
+def needs_judgement():
+    return 0 if any(case_attempts(c) < MAX_ATTEMPTS for c in open_cases()) else 1
+
+
+def list_cases():
+    out = []
+    for c in open_cases():
+        n = case_attempts(c)
+        if n >= MAX_ATTEMPTS:
+            continue
+        act(f"count an attempt on {c['id']}", ["gc", "bd", "update", c["id"],
+                                               "--set-metadata", f"{META}attempts={n + 1}"], cwd=CITY)
+        m = meta(c)
+        out.append({"case": c["id"], "title": c.get("title", ""),
+                    "repo": m.get(META + "repo"), "pr": m.get(META + "pr"), "rig": m.get(META + "rig"),
+                    "build": m.get(META + "root"), "kinds": (m.get(META + "kinds") or "").split(","),
+                    "involved": [x for x in (m.get(META + "involved") or "").split(",") if x]})
+    print(json.dumps(out, indent=1))
+    return 0
+
+
+def rig_path_of(name):
+    for r, p in rigs():
+        if r == name:
+            return p
+    return None
+
+
+def case_evidence(bead_id, max_bytes=12000):
+    c = bd_show("", bead_id)
+    if not c:
+        print(f"no case {bead_id}", file=sys.stderr)
+        return 1
+    m = meta(c)
+    repo, num, rig = m.get(META + "repo", ""), m.get(META + "pr", ""), m.get(META + "rig", "")
+    path = rig_path_of(rig)
+    state = load_state()
+    base = default_branch(state, repo)
+    pr, _ = gh_json(["pr", "view", num, "-R", repo, "--json",
+                     "number,title,url,isDraft,state,headRefOid,headRefName,body"])
+    if not pr or not path or not base:
+        print(f"cannot read {repo}#{num}, its rig or its default branch", file=sys.stderr)
+        return 1
+    main = remote_head(path, base)
+    ensure_commit(path, main, f"refs/heads/{base}")
+    head = pr["headRefOid"]
+    ensure_commit(path, head, f"refs/pull/{num}/head")
+    root = bd_show(rig, m.get(META + "root", "")) or {}
+
+    def clip(text):
+        return text if len(text) <= max_bytes else text[:max_bytes] + "\n[... cut ...]\n"
+
+    print(f"# Case {bead_id}: {c.get('title', '')}\n")
+    print(f"Kinds: {m.get(META + 'kinds')}")
+    print(f"Pull request: {pr['url']} ({pr['state']}, {'draft' if pr['isDraft'] else 'ready'})")
+    print(f"Title: {pr['title']}")
+    print(f"Head now: {head} (case opened at {m.get(META + 'head', '')[:12]})")
+    print(f"Build: {root.get('id', '?')} {meta(root).get('gc.formula_name', '')}, "
+          f"code review {meta(root).get('gc.build.code_review_status', '') or 'n/a'}, "
+          f"reviewed head {meta(root).get('gc.build.code_review_head', '') or 'not recorded'}")
+    print(f"Default branch: {base} at {main}\n")
+    print("## Facts from the order\n")
+    print(c.get("description", ""))
+    conf = merge_conflicts(path, main, head)
+    print(f"\n## Against {base}\n\nConflicting files: {', '.join(conf) if conf else 'none'}")
+    reviewed = meta(root).get("gc.build.code_review_head", "")
+    if reviewed and reviewed != head and have_commit(path, reviewed):
+        rc, log_out, _ = git(path, "log", "--stat", "--format=%n%h %s (%an)", f"{reviewed}..{head}")
+        print(f"\n## Commits after the reviewed commit {reviewed[:12]}\n\n```\n{clip(log_out)}```")
+    mine = changed_files(path, main, head)
+    for other in [x for x in (m.get(META + "involved") or "").split(",") if x]:
+        op, _ = gh_json(["pr", "view", other, "-R", repo, "--json", "number,title,url,isDraft,state,headRefOid"])
+        if not op:
+            continue
+        oh = op["headRefOid"]
+        ensure_commit(path, oh, f"refs/pull/{other}/head")
+        shared = sorted(mine & changed_files(path, main, oh))
+        oc = merge_conflicts(path, oh, head)
+        print(f"\n## Our #{other}: {op['title']} ({op['state']}, {'draft' if op['isDraft'] else 'ready'})\n")
+        print(f"Conflicting files when merged together: {', '.join(oc) if oc else 'none'}")
+        print(f"Shared files: {', '.join(shared) or 'none'}")
+        for f in shared[:10]:
+            _, a, _ = git(path, "diff", f"{main}...{head}", "--", f)
+            _, b, _ = git(path, "diff", f"{main}...{oh}", "--", f)
+            print(f"\n### {f}\n\nThis pull request (#{num}):\n```diff\n{clip(a)}```\n"
+                  f"#{other}:\n```diff\n{clip(b)}```")
+    return 0
+
+
+def decide(bead_id, decision, reason, needs_person):
+    c = bd_show("", bead_id)
+    if not c or c.get("status") == "closed":
+        print(f"case {bead_id} is not open", file=sys.stderr)
+        return 1
+    m = meta(c)
+    repo, num, rig = m.get(META + "repo", ""), m.get(META + "pr", ""), m.get(META + "rig", "")
+    key = pr_key(repo, num)
+    act(f"record the reason on {bead_id}", ["gc", "bd", "update", bead_id,
+                                            "--set-metadata", f"{META}reason={reason}"], cwd=CITY)
+    if decision == "ready":
+        pr, _ = gh_json(["pr", "view", num, "-R", repo, "--json", "state,isDraft,headRefOid"])
+        if not pr or pr.get("state") != "OPEN" or not pr.get("isDraft") \
+                or pr.get("headRefOid") != m.get(META + "head"):
+            close_case(bead_id, "stale", "the pull request changed since the case opened; the order re-checks it")
+            print(f"{key} changed since the case opened; not marked ready. The order will re-check it.")
+            return 0
+        ok, _ = act(f"mark {key} ready", ["gh", "pr", "ready", num, "-R", repo])
+        if not ok:
+            return 1
+        root = m.get(META + "root", "")
+        if root:
+            act(f"record on {root}", bd(rig, "update", root, "--set-metadata", f"gc.build.pr_ready_at={iso(NOW)}"),
+                cwd=CITY)
+            act(f"comment on {root}", bd(rig, "comments", "add", root,
+                                         f"PR #{num} marked ready by the pr-steward: {reason}"), cwd=CITY)
+        close_case(bead_id, "ready", f"marked ready: {reason}")
+    elif decision == "hold":
+        close_case(bead_id, "hold", f"left as a draft: {reason}")
+    else:
+        who = "a person" if needs_person else "the mayor"
+        body = (f"The pr-steward needs {who} to decide about {key}.\n\n"
+                f"Needs a person: {'yes' if needs_person else 'no'}\n"
+                f"Why: {reason}\n\nCase: {bead_id} ({c.get('title', '')})\n"
+                f"Build: {m.get(META + 'root', '')} in rig {rig}\n\n{c.get('description', '')}")
+        if not mail_mayor(f"PR readiness: {key} needs {who}", body, f"pr-readiness:{bead_id}"):
+            return 1
+        close_case(bead_id, "escalated", f"escalated to the mayor: {reason}")
+    print(f"{key}: {decision}")
+    return 0
+
+
+def status():
+    state = load_state()
+    for key, e in sorted(state["prs"].items()):
+        extra = f", reverted {e['reverts']}x" if e.get("reverts") else ""
+        print(f"{key}: {e.get('status', 'not ours')}{extra}")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Mark a build's draft pull request ready once it is done.")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--needs-judgement", action="store_true")
+    g.add_argument("--cases", action="store_true")
+    g.add_argument("--case", metavar="BEAD")
+    g.add_argument("--decide", nargs=2, metavar=("BEAD", "DECISION"))
+    g.add_argument("--status", action="store_true")
+    ap.add_argument("--reason", default="")
+    ap.add_argument("--needs-person", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    global DRY
+    DRY = DRY or a.dry_run
+    os.chdir(CITY)
+    if a.needs_judgement:
+        return needs_judgement()
+    if a.cases:
+        return list_cases()
+    if a.case:
+        return case_evidence(a.case)
+    if a.decide:
+        bead_id, decision = a.decide
+        if decision not in ("ready", "hold", "escalate"):
+            ap.error("decision must be ready, hold or escalate")
+        if not a.reason.strip():
+            ap.error("--decide needs --reason")
+        return decide(bead_id, decision, a.reason.strip(), a.needs_person)
+    if a.status:
+        return status()
+    return run_order()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

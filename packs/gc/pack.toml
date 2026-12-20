@@ -21,7 +21,7 @@
 
 [pack]
 name = "gc-tiered"
-version = "0.19.0"
+version = "0.20.0"
 schema = 2
 description = "The public gascity pack, its worker roles and gc core, with a capability tier for every agent."
 
@@ -77,6 +77,11 @@ version = "sha:2e643dc2eb5ff84d9853ecaa6961a87a8e4043ae"
 # Every agent patch below also appends the house pack's plain-language
 # fragment, so documents people read follow ISO 24495-1 plain language. The
 # control-dispatcher is the exception: it runs a script and has no prompt.
+#
+# The publisher and the implementation worker, the agents that open pull
+# requests, also append the house pack's draft-prs fragment: open pull
+# requests as drafts and leave marking them ready to the house pr-readiness
+# order.
 
 # operators: carry out defined work.
 
@@ -96,7 +101,7 @@ append_fragments = ["plain-language"]
 [[patches.agent]]
 name = "publisher"
 option_defaults = { model = "operator", effort = "low" }
-append_fragments = ["plain-language"]
+append_fragments = ["plain-language", "draft-prs"]
 
 # Classification against supplied evidence: bounded, but not clerical.
 [[patches.agent]]
@@ -120,7 +125,7 @@ append_fragments = ["plain-language"]
 [[patches.agent]]
 name = "implementation-worker"
 option_defaults = { model = "operator", effort = "xhigh" }
-append_fragments = ["plain-language"]
+append_fragments = ["plain-language", "draft-prs"]
 
 # principals: decide what gets built and how it is shaped. Each runs once
 # per build, and everything downstream implements its output faithfully, so

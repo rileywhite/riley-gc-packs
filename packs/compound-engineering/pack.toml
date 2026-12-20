@@ -22,7 +22,7 @@
 
 [pack]
 name = "compound-engineering-tiered"
-version = "0.19.0"
+version = "0.20.0"
 schema = 2
 description = "Compound Engineering as a Gas City build factory, with a capability tier for every agent."
 
@@ -62,6 +62,10 @@ version = "sha:af2c0ce0ac2c415a1ad25c807bf40be43f160ad2"
 #
 # Every agent patch below also appends the house pack's plain-language
 # fragment, so documents people read follow ISO 24495-1 plain language.
+#
+# ce-work and ce-pr-comment-resolver, which can open pull requests, also
+# append the house pack's draft-prs fragment: open pull requests as drafts and
+# leave marking them ready to the house pr-readiness order.
 #
 # The coherence, feasibility and scope plan reviewers also get this pack's
 # ce-plan-review-context fragment (template-fragments/). Their personas read
@@ -208,7 +212,7 @@ append_fragments = ["plain-language"]
 [[patches.agent]]
 name = "ce-pr-comment-resolver"
 option_defaults = { model = "engineer", effort = "medium" }
-append_fragments = ["plain-language"]
+append_fragments = ["plain-language", "draft-prs"]
 
 [[patches.agent]]
 name = "ce-compound"
@@ -252,4 +256,4 @@ append_fragments = ["plain-language"]
 [[patches.agent]]
 name = "ce-work"
 option_defaults = { model = "operator", effort = "xhigh" }
-append_fragments = ["plain-language"]
+append_fragments = ["plain-language", "draft-prs"]

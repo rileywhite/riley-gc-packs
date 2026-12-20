@@ -1,0 +1,20 @@
+# pr-steward wakes the pr-steward agent while a pull request readiness case
+# is open.
+#
+# The pr-readiness order opens a case (a city bead labelled pr-readiness)
+# when it cannot decide alone: a draft's head moved after review, it
+# conflicts with the default branch, it shares files with another of our
+# ready pull requests, or an agent keeps marking it ready early. The steward
+# settles each case: mark ready, hold, or tell the mayor.
+#
+# The check only reads beads. gc dispatches one steward run at a time, and a
+# case the steward fails to settle twice is no longer counted: pr-readiness
+# mails it to the mayor and closes it instead, so a stuck case cannot keep
+# waking the steward.
+[order]
+description = "Wake the pr-steward while a pull request readiness case is open"
+trigger = "condition"
+check = "$PACK_DIR/assets/scripts/pr-readiness.py --needs-judgement"
+check_timeout = "30s"
+formula = "mol-pr-steward"
+pool = "pr-steward"
