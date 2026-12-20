@@ -26,20 +26,20 @@ these exact names.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.24.0"
+   version = "0.25.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.24.0"
+   version = "0.25.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.24.0"
+   version = "0.25.0"
 
    # optional
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.24.0"
+   version = "0.25.0"
    ```
 
 2. Run `gc import install`.
@@ -62,3 +62,10 @@ All four packs share one version number. To upgrade, set every import's
 | order | A job the controller runs on a schedule or a trigger. |
 | tier | The kind of agent: principal, engineer, operator or custodian. Each provider maps a tier to one of its models. See [house](packs/house#capability-tiers). |
 | effort | How much an agent reasons per step: `low`, `medium`, `high`, `xhigh` or `max`. |
+
+## Contributing and errata
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): where a change belongs, writing in plain
+  language, versions, testing and releasing.
+- [ERRATA.md](ERRATA.md): the workarounds these packs carry for defects in
+  Gas City, upstream gascity-packs and Claude Code, and when each can go.
