@@ -59,7 +59,7 @@ Pick the part of the version to raise:
 |---|---|---|
 | **PATCH** | The change fixes the last release's behavior and adds nothing new. | 0.23.1 fixed the `pr-readiness` order's bead lists. |
 | **MINOR** | The change adds or changes behavior, and every city that upgrades keeps working without editing its own config. | New fragments, a new order, a different model for a tier, a new default, a moved pin. |
-| **MAJOR** | The change is truly breaking (see below). | None yet. |
+| **MAJOR** | The change is truly breaking (see below). From 1.0.0 on only. | None yet. |
 
 **A breaking change is rare.** It is one where a city that upgrades and
 changes nothing else stops working, or must edit its own `city.toml` or
@@ -79,9 +79,12 @@ When a change would break cities, first look for a way to keep the old name
 or setting working alongside the new one. Then the change is MINOR, and the
 old form can go later in a release that is truly breaking.
 
-**The packs are still at 0.x.** Semantic Versioning allows anything to change
-before 1.0.0, but these packs follow the rules above anyway. If a breaking
-change is ever needed, it releases as 1.0.0.
+**Before 1.0.0.** The packs are at 0.x and working toward 1.0.0. Until then,
+as Semantic Versioning allows, a breaking change raises the MINOR version, not
+the MAJOR one. Say plainly in the release notes what a city must change.
+PATCH still means a fix that adds nothing new. Release 1.0.0 is a deliberate
+milestone, not the result of one change. From 1.0.0 on, a breaking change
+raises MAJOR, and the strict meaning of "breaking" above decides when.
 
 Set a new version in every `packs/*/pack.toml`, and in the install snippets
 of the root README and each pack README.
