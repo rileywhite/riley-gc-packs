@@ -255,7 +255,14 @@ it checks each rig's top-level workflow runs. It mails the mayor, with
   run is still going. A build keeps going when a review loop runs out of
   rounds, so this is the early warning; or
 - the `pr-readiness` order marks a finished run's pull request ready after
-  the run's notice went out, because the pull request was held as a draft.
+  the run's notice went out, because the pull request was held as a draft;
+- a run's pull request merges, or closes without merging. The mayor then
+  cleans up and launches waiting work, so nobody needs to tell it about a
+  merge.
+
+Merges can come days after a run finished. So besides the runs that closed
+within the lookback, the order reads runs whose workflow root changed within
+it, and does not repeat an older run's finish notice.
 
 What a notice contains:
 
@@ -398,9 +405,14 @@ What keeps the steward cheap:
 For each finished build, the order records what it did with the pull request
 on the build's workflow root, in `gc.build.pr_readiness`: `ready`,
 `waiting: ...`, `with the pr-steward: ...`, `held by the pr-steward: ...`,
-`sent to the mayor: ...` or `left a draft: ...`. The workflow notice reports
-it, and a later `PR marked ready:` notice follows when a held pull request
-goes ready. The mayor does not mark pull requests ready itself.
+`sent to the mayor: ...` or `left a draft: ...`. When the pull request leaves
+the open list, it records `merged` (with `gc.build.pr_merged_at`) or
+`closed without merging`.
+
+The workflow notice reports the outcome. Later notices follow when a held
+pull request goes ready (`PR marked ready:`) and when it merges
+(`PR merged:`) or closes (`PR closed without merging:`). The mayor does not
+mark pull requests ready itself.
 
 ### Requirements and settings
 

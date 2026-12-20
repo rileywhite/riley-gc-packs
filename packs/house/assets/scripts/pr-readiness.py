@@ -41,6 +41,11 @@ finished, so the notice says what happened to the pull request. Outcomes:
   held by the pr-steward: ...   the steward decided to keep it a draft
   sent to the mayor: ...        the steward escalated it
   left a draft: ...             the order will not mark it ready
+  merged                        the pull request merged (also
+                                gc.build.pr_merged_at)
+  closed without merging        the pull request was closed
+The notify order mails the mayor when a build's outcome becomes ready (after
+an earlier notice), merged or closed without merging.
 
 "Ours" means a pull request linked to one of this city's builds: its number
 appears in the build's metadata or publish artifact, or its branch is checked
@@ -498,6 +503,12 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     def entry(num):
         return state["prs"].setdefault(pr_key(repo, num), {})
 
+    # Remember which build each of our pull requests belongs to, so that a
+    # merge can be recorded on it once the pull request leaves the open list.
+    for num, root in ours.items():
+        e = entry(num)
+        e.update({"root": root["id"], "rig": rig, "url": prs[num]["url"]})
+
     def record_on_root(root, kv, comment):
         args = bd(rig, "update", root["id"])
         for k, v in kv.items():
@@ -733,6 +744,9 @@ def run_order():
         return key.split("#")[0] in evaluated and key not in seen
     for key in list(state["prs"]):
         if gone(key):
+            e = state["prs"][key]
+            if e.get("root") and not record_end(key, e):
+                continue  # could not read it; try again next run
             del state["prs"][key]
         elif key in seen:
             state["prs"][key]["seen"] = NOW
@@ -742,6 +756,28 @@ def run_order():
     state["stuck"] = {k: v for k, v in state["stuck"].items() if NOW - v < 30 * 86400}
     save_state(state)
     return 1 if FAILED else 0
+
+
+def record_end(key, e):
+    """Record on the build's root that its pull request merged or closed."""
+    repo, num = key.split("#", 1)
+    pr, err = gh_json(["pr", "view", num, "-R", repo, "--json", "state,mergedAt"])
+    if not pr:
+        warn(f"{key}: cannot read its state: {err}")
+        return False
+    if pr.get("state") == "OPEN":
+        return True  # retargeted to another base; no longer ours to track
+    merged = pr.get("state") == "MERGED"
+    value = "merged" if merged else "closed without merging"
+    args = bd(e.get("rig", ""), "update", e["root"], "--set-metadata", f"gc.build.pr_readiness={value}",
+              "--set-metadata", f"gc.build.pr_readiness_pr={e.get('url', '')}",
+              "--set-metadata", f"gc.build.pr_readiness_at={iso(NOW)}")
+    if merged and pr.get("mergedAt"):
+        args += ["--set-metadata", f"gc.build.pr_merged_at={pr['mergedAt']}"]
+    ok, _ = act(f"record on {e['root']} that {key} {value}", args, cwd=CITY)
+    if ok:
+        log(f"{key}: {value}")
+    return ok
 
 
 # ── steward support ─────────────────────────────────────────────────────

@@ -137,6 +137,17 @@ happened:
 When a pull request that was still a draft is marked ready later, you get a
 `PR marked ready:` notice. Tell the user that too.
 
+When one of the builds' pull requests merges, you get a `PR merged:` notice.
+The user does not need to tell you. Do what a merge calls for:
+
+- remove the build's worktrees, once nothing else uses them;
+- close or update the source beads the pull request completed;
+- launch any work that was waiting for this merge;
+- tell the user briefly what you did.
+
+A `PR closed without merging:` notice means someone closed it on purpose, or
+by mistake. Tell the user, and ask before you clean up or relaunch anything.
+
 What the order cannot decide alone goes to the `pr-steward` agent, which
 marks the pull request ready, holds it, or mails you. Its mail says whether a
 person needs to decide:

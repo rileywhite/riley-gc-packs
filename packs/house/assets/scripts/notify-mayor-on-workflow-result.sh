@@ -13,8 +13,14 @@
 # skipped) and derives notice keys:
 #
 #   closed:<outcome>        the run's root closed
-#   pr:ready                the pr-readiness order marked the run's pull
-#                           request ready (gc.build.pr_readiness=ready)
+#   pr:ready                the pr-readiness order or the pr-steward marked
+#                           the run's pull request ready (gc.build.pr_ready_at)
+#   pr:merged               the run's pull request merged
+#   pr:closed               the run's pull request closed without merging
+#
+# Merges can come days after a run closed, so besides the runs that closed
+# within the lookback it also reads runs whose root changed within it. For
+# those older runs the closed key counts as already sent.
 #   plan-review:<status>    gc.build.plan_review_status left the normal states
 #   code-review:<status>    gc.build.code_review_status left the normal states
 #
@@ -133,6 +139,8 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         --status open,in_progress,blocked --limit 0 --json
     list_to "$TMPD/closed.json" "$RIG" list --all --metadata-field gc.kind=workflow \
         --closed-after "$SINCE" --limit 0 --json
+    list_to "$TMPD/updated.json" "$RIG" list --all --metadata-field gc.kind=workflow \
+        --updated-after "$SINCE" --limit 0 --json
 
     # One compact line per top-level root, with its notice keys.
     ROOTS="$(jq -c -s '
@@ -148,10 +156,13 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
               [ (($m["gc.build.plan_review_status"] // "") | select(normal | not) | "plan-review:" + .),
                 (($m["gc.build.code_review_status"] // "") | select(normal | not) | "code-review:" + .),
                 (if .status == "closed" then "closed:" + ($m["gc.outcome"] // "unknown") else empty end),
-                (if .status == "closed" and ($m["gc.build.pr_readiness"] // "") == "ready" then "pr:ready" else empty end)
+                (if .status == "closed" and ($m["gc.build.pr_readiness"] // "") == "ready"
+                    and ($m["gc.build.pr_ready_at"] // "") != "" then "pr:ready" else empty end),
+                (($m["gc.build.pr_readiness"] // "") | if . == "merged" then "pr:merged"
+                   elif . == "closed without merging" then "pr:closed" else empty end)
               ]
             )
-          }' "$TMPD/open.json" "$TMPD/closed.json" 2>/dev/null)" || ROOTS=""
+          }' "$TMPD/open.json" "$TMPD/closed.json" "$TMPD/updated.json" 2>/dev/null)" || ROOTS=""
 
     while IFS= read -r ROOT; do
         [ -n "$ROOT" ] || continue
@@ -159,6 +170,13 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         STATE_KEY="${RIG:-city}/$ID"
         CUR_KEYS="$(jq -c '.keys' <<<"$ROOT")"
         OLD_KEYS="$(jq -c --arg k "$STATE_KEY" '.runs[$k].keys // []' <<<"$STATE")"
+        # A run that closed before the lookback was reported then (or before
+        # this order was installed): its closed key is not news.
+        CLOSED_AT="$(jq -r '.closed_at // ""' <<<"$ROOT")"
+        CLOSED_TS="$(date -u -d "$CLOSED_AT" +%s 2>/dev/null || echo "$NOW")"
+        if [ -n "$CLOSED_AT" ] && [ "$CLOSED_TS" -lt $(( NOW - LOOKBACK_HOURS * 3600 )) ]; then
+            OLD_KEYS="$(jq -c --argjson c "$CUR_KEYS" '. + ($c | map(select(startswith("closed:")))) | unique' <<<"$OLD_KEYS")"
+        fi
         NEW_KEYS="$(jq -c -n --argjson c "$CUR_KEYS" --argjson o "$OLD_KEYS" '$c - $o')"
 
         if [ "$NEW_KEYS" = "[]" ] || [ "$SEEDING" = 1 ]; then
@@ -261,8 +279,6 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         if jq -e 'any(startswith("closed:"))' <<<"$NEW_KEYS" >/dev/null \
            && [ "$STATUS" = closed ] && [ "$REVIEW" = "review approved" ] && [ -n "$PR_URL" ] \
            && [ -z "$READINESS" ] && [ "$READINESS_WAIT_SECS" -gt 0 ]; then
-            CLOSED_AT="$(jq -r '.closed_at // ""' <<<"$ROOT")"
-            CLOSED_TS="$(date -u -d "$CLOSED_AT" +%s 2>/dev/null || echo 0)"
             if [ $(( NOW - CLOSED_TS )) -lt "$READINESS_WAIT_SECS" ]; then
                 [ "$DRY_RUN" = 1 ] && echo "--- $ID: waiting for the pr-readiness result before mailing"
                 continue
@@ -276,6 +292,10 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         if jq -e 'any(startswith("closed:"))' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="Run finished: $LABEL, $REVIEW, $PR_PART"
             [ "$OUTCOME" = pass ] || SUBJECT="$SUBJECT (run outcome: ${OUTCOME:-none})"
+        elif jq -e 'index("pr:merged")' <<<"$NEW_KEYS" >/dev/null; then
+            SUBJECT="PR merged: $LABEL, PR #${PR_URL##*/}"
+        elif jq -e 'index("pr:closed")' <<<"$NEW_KEYS" >/dev/null; then
+            SUBJECT="PR closed without merging: $LABEL, PR #${PR_URL##*/}"
         elif [ "$NEW_KEYS" = '["pr:ready"]' ]; then
             SUBJECT="PR marked ready: $LABEL, $PR_PART (the run finished earlier)"
         else
