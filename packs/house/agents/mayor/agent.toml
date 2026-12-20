@@ -13,6 +13,11 @@ scope = "city"
 # model, effort and permission flags come from options and are kept.
 args = ["--remote-control=mayor"]
 
+# Keep Claude Code auto-memory, which the house pack turns off for every
+# other Claude agent. The mayor's runs in the city directory, so it holds
+# only the mayor's own notes.
+env = { CLAUDE_CODE_DISABLE_AUTO_MEMORY = "0" }
+
 # Hand off before idle compaction does it for you. The mayor's role prompt is
 # the session's first message, so each compaction replaces it with a
 # summary, and gc's startup hook does not put it back. Claude Code compacts a

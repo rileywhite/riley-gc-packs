@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.23.1"
+   version = "0.24.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.23.1"
+   version = "0.24.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.23.1"
+   version = "0.24.0"
    ```
 
 2. Run `gc import install`.
@@ -374,6 +374,26 @@ gc bd config set memories.budget-chars 20000
 
 If the store is already over the budget, every new memory is refused until
 some are forgotten. Clean up first, or set the budget afterwards.
+
+#### Where notes go
+
+| Kind of note | Where it goes |
+|---|---|
+| A lasting fact about a project: how to build it, a convention, a known trap | The repository's `AGENTS.md` or `CLAUDE.md`, through a pull request, so people and every agent see it |
+| A short-lived note: an order, a hold, a queue | bd memories, retired when they no longer apply |
+
+Set the same two limits in each rig store, with `gc bd --rig <rig> config set`,
+once its memories are under the budget.
+
+**Claude Code's auto-memory is off for every gc agent except the mayor.** The
+house pack sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` on the Claude provider.
+Workers run in worktrees of a rig's repository, and Claude Code keys
+auto-memory to the repository, so they would otherwise load and add to the
+auto-memory of whoever works in that repository. The mayor sets the variable
+to `0`, which keeps auto-memory on, because its auto-memory lives in the city
+directory and holds only its own notes. To give another agent auto-memory
+back, patch it from `city.toml` with
+`env = { CLAUDE_CODE_DISABLE_AUTO_MEMORY = "0" }`.
 
 ## Draft pull requests and readiness
 
