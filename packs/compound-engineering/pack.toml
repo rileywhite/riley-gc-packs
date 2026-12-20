@@ -22,7 +22,7 @@
 
 [pack]
 name = "compound-engineering-tiered"
-version = "0.18.0"
+version = "0.19.0"
 schema = 2
 description = "Compound Engineering as a Gas City build factory, with a capability tier for every agent."
 
@@ -55,9 +55,9 @@ source = "https://github.com/rileywhite/gascity-packs/tree/fork-fixes/compound-e
 version = "sha:af2c0ce0ac2c415a1ad25c807bf40be43f160ad2"
 
 # ── agent tiers ────────────────────────────────────────────────────────
-# Each tier names a kind of agent (see the `house` pack): operators run
-# defined procedures, engineers plan, build and review, and principals set
-# the direction everything else follows. Effort then sets how much care each
+# Each tier names a kind of agent (see the `house` pack): operators carry
+# out defined work, engineers plan and review, and principals set the
+# direction everything else follows. Effort then sets how much care each
 # one spends.
 #
 # Every agent patch below also appends the house pack's plain-language
@@ -117,15 +117,6 @@ append_fragments = ["plain-language", "ce-plan-review-context"]
 name = "ce-scope-guardian-reviewer"
 option_defaults = { model = "engineer", effort = "high" }
 append_fragments = ["plain-language", "ce-plan-review-context"]
-
-# ── engineers: implementation ──────────────────────────────────────────
-# Writes each drained item and applies review fixes: the counterpart of gc's
-# implementation-worker, tiered the same way. xhigh follows Anthropic's effort
-# guidance for long-running agentic coding with large token budgets.
-[[patches.agent]]
-name = "ce-work"
-option_defaults = { model = "engineer", effort = "xhigh" }
-append_fragments = ["plain-language"]
 
 # ── engineers: review lanes that catch defects ─────────────────────────
 # A miss in any of these ships a bug, a vulnerability or an outage. Most are
@@ -250,4 +241,15 @@ append_fragments = ["plain-language"]
 [[patches.agent]]
 name = "ce-learnings-researcher"
 option_defaults = { model = "operator", effort = "medium" }
+append_fragments = ["plain-language"]
+
+# ── operators: implementation ──────────────────────────────────────────
+# Writes each drained item and applies review fixes: the counterpart of gc's
+# implementation-worker, tiered the same way. The plan and the review lanes
+# are engineers and principals, so the work arrives defined and leaves
+# checked. xhigh follows Anthropic's effort guidance for long-running agentic
+# coding with large token budgets.
+[[patches.agent]]
+name = "ce-work"
+option_defaults = { model = "operator", effort = "xhigh" }
 append_fragments = ["plain-language"]

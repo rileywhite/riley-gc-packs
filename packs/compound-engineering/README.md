@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.18.0"
+   version = "0.19.0"
    ```
 
 2. Run `gc import install`.
@@ -69,7 +69,6 @@ tier here.
 | ce-coherence-reviewer | plan review | engineer | high |
 | ce-feasibility-reviewer | plan review | engineer | high |
 | ce-scope-guardian-reviewer | plan review | engineer | high |
-| ce-work | implementation, applies review fixes | engineer | xhigh |
 | ce-correctness-reviewer | defect lane, always on | engineer | high |
 | ce-testing-reviewer | defect lane, always on | engineer | high |
 | ce-security-reviewer | defect lane | engineer | high |
@@ -91,6 +90,7 @@ tier here.
 | ce-previous-comments-reviewer | checks earlier comments | operator | medium |
 | ce-code-review-selector | chooses which optional lanes run | operator | medium |
 | ce-learnings-researcher | retrieves past findings | operator | medium |
+| ce-work | implementation, applies review fixes | operator | xhigh |
 
 Why some agents sit where they do:
 
@@ -102,7 +102,9 @@ Why some agents sit where they do:
   turn and take more initiative, so medium keeps the pauses short and the
   questions on what you asked. The scope guardian also reviews every plan for
   scope creep.
-- **ce-work matches gc's implementation worker:** an engineer at `xhigh`.
+- **ce-work matches gc's implementation worker:** an operator at `xhigh`.
+  The plan and every review lane above it are engineers or principals, so it
+  builds work that is already defined and is checked afterwards.
 - **Review lanes are split by kind, not by cost.** Defect lanes and
   design-quality lanes are engineers, because both need judgment.
   Design-quality lanes run at medium, because a miss costs design debt rather

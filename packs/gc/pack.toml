@@ -21,7 +21,7 @@
 
 [pack]
 name = "gc-tiered"
-version = "0.18.0"
+version = "0.19.0"
 schema = 2
 description = "The public gascity pack, its worker roles and gc core, with a capability tier for every agent."
 
@@ -71,14 +71,14 @@ version = "sha:2e643dc2eb5ff84d9853ecaa6961a87a8e4043ae"
 
 # ── agent tiers ────────────────────────────────────────────────────────
 # Each tier names a kind of agent (see the `house` pack): custodians keep
-# things running, operators run defined procedures, engineers plan, build
-# and review, and principals set the direction everything else follows.
+# things running, operators carry out defined work, engineers plan and
+# review, and principals set the direction everything else follows.
 #
 # Every agent patch below also appends the house pack's plain-language
 # fragment, so documents people read follow ISO 24495-1 plain language. The
 # control-dispatcher is the exception: it runs a script and has no prompt.
 
-# operators: run a defined procedure.
+# operators: carry out defined work.
 
 # Routing control beads is mechanical, but a wrong route stalls a run, so
 # it sits with the operators rather than the custodians.
@@ -111,6 +111,17 @@ name = "feature-refiner"
 option_defaults = { model = "operator", effort = "medium" }
 append_fragments = ["plain-language"]
 
+# Writes the code for each work item, runs the tests and repairs CI. Each item
+# arrives planned and decomposed by engineers, and engineer reviewers check
+# every change, so the work is defined even though it is long. It is also the
+# highest-volume agent, so its tier sets most of a city's cost. xhigh follows
+# Anthropic's effort guidance for "long-running agentic and coding tasks (over
+# 30 minutes) with token budgets in the millions", which is this workload.
+[[patches.agent]]
+name = "implementation-worker"
+option_defaults = { model = "operator", effort = "xhigh" }
+append_fragments = ["plain-language"]
+
 # principals: decide what gets built and how it is shaped. Each runs once
 # per build, and everything downstream implements its output faithfully, so
 # a mistake here is the most expensive one in the pipeline. Running rarely is
@@ -131,7 +142,7 @@ name = "design-author"
 option_defaults = { model = "principal", effort = "high" }
 append_fragments = ["plain-language"]
 
-# engineers: plan, build and review the work. These decide how the work is
+# engineers: plan and review the work. These decide how the work is
 # broken down, or judge whether the result passes. A bad call here costs far
 # more than the tokens saved.
 [[patches.agent]]
@@ -171,14 +182,4 @@ append_fragments = ["plain-language"]
 [[patches.agent]]
 name = "review-synthesizer"
 option_defaults = { model = "engineer", effort = "medium" }
-append_fragments = ["plain-language"]
-
-# Writes the actual code, runs the tests, repairs CI. The one agent that is
-# both high-volume and judgment-heavy, and the one whose mistakes fan out into
-# every reviewer. xhigh follows Anthropic's effort guidance for "long-running
-# agentic and coding tasks (over 30 minutes) with token budgets in the
-# millions", which is this workload exactly.
-[[patches.agent]]
-name = "implementation-worker"
-option_defaults = { model = "engineer", effort = "xhigh" }
 append_fragments = ["plain-language"]
