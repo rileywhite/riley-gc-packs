@@ -22,15 +22,15 @@
 
 [pack]
 name = "compound-engineering-tiered"
-version = "0.21.0"
+version = "0.22.0"
 schema = 2
 description = "Compound Engineering as a Gas City build factory, with a capability tier for every agent."
 
 # ── inherited pack ─────────────────────────────────────────────────────
 # Move the pin with `gc import upgrade`, not by hand.
 #
-# Pinned to rileywhite/gascity-packs af2c0ce, the same commit as the gascity
-# import in the `gc` pack: upstream main 0f07496 plus four fixes, listed in the
+# Pinned to rileywhite/gascity-packs 1271e85, the same commit as the gascity
+# import in the `gc` pack: upstream main 0f07496 plus six fixes, listed in the
 # fork's ERRATA.md. The first: upstream's compound formulas
 # point their check gates at `.gc/scripts/checks/`, which nothing populates in
 # a running city, so the review and plan-review loops are quarantined with
@@ -52,7 +52,7 @@ description = "Compound Engineering as a Gas City build factory, with a capabili
 
 [imports.compound-engineering]
 source = "https://github.com/rileywhite/gascity-packs/tree/fork-fixes/compound-engineering"
-version = "sha:af2c0ce0ac2c415a1ad25c807bf40be43f160ad2"
+version = "sha:1271e85b5df1420cde814cd9edc6efc328872b73"
 
 # ── agent tiers ────────────────────────────────────────────────────────
 # Each tier names a kind of agent (see the `house` pack): operators carry
