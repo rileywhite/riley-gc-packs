@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.28.1"
+   version = "0.29.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.28.1"
+   version = "0.29.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.28.1"
+   version = "0.29.0"
    ```
 
 2. Run `gc import install`.
@@ -528,9 +528,12 @@ A result the order stopped (see "When a check fails") is recorded as
 The workflow notice reports the outcome. Later notices follow when a held
 pull request goes ready (`PR marked ready:`), when its checks pass
 (`Checks passed:`) or fail (`Check failed:`), and when it merges
-(`PR merged:`, with `(merged automatically)` for an auto-merge) or closes
-(`PR closed without merging:`). The order itself mails `Checks paused:`,
-`Check fix ready to launch:`, `Check fix waiting:` and `Auto-merge failed:`.
+(`PR merged:`, with `(merged automatically)` for an auto-merge, or
+`(merged by the merge queue)`) or closes (`PR closed without merging:`).
+Notices for a pull request the order added to a merge queue have a
+`Merge queue:` line. The order itself mails `Checks paused:`,
+`Check fix ready to launch:`, `Check fix waiting:`, `Auto-merge failed:` and
+`Removed from the merge queue:`.
 The mayor does not mark pull requests ready itself.
 
 ### City settings
@@ -542,7 +545,7 @@ and why. All three are off until someone turns them on.
 
 | Setting | When it is on |
 |---|---|
-| `auto-merge` | The order squash-merges a finished build's ready pull request once GitHub says it can merge (`mergeStateStatus` `CLEAN`), at least one required check passed, no check has failed and its review approved it. It merges only the head it checked (`--match-head-commit`), and records `gc.build.pr_auto_merged_at`. A skipped required check is not a pass. If GitHub refuses the merge, the order tries again on its next runs, and mails the mayor after 3 refusals |
+| `auto-merge` | The order merges a finished build's ready pull request once GitHub says it can merge (`mergeStateStatus` `CLEAN`), at least one required check passed, no check has failed and its review approved it. A skipped required check is not a pass. Where the default branch has a merge queue, the order adds the pull request to the queue (see "Merge queues"); otherwise it squash-merges it. Either way it merges only the head it checked, and records `gc.build.pr_auto_merged_at` when the pull request merges. If GitHub refuses, the order tries again on its next runs, and mails the mayor after 3 refusals |
 | `hold-new-work` | The mayor launches no new builds; running builds go on. Failed-check investigations wait to be dispatched |
 | `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing |
 
@@ -593,6 +596,35 @@ default branch, are not paused.
    updates the pull request, or opens a new one; the order then closes the
    old one with a link to the new one. Either way, the order marks the
    result ready once the fix's review approves it, and the checks run again.
+
+### Merge queues
+
+Where the default branch requires a merge queue, auto-merge adds the pull
+request to the queue, once for each head, through GitHub's GraphQL API
+(`enqueuePullRequest`, with the head it checked). It never bypasses the
+queue. It records `gc.build.pr_queued_at` on the build's root, and `--status`
+shows the pull request's place in the queue. GitHub merges it when the
+queue's checks pass; the order then records `gc.build.pr_auto_merged_at`, and
+the mayor gets `PR merged: ... (merged by the merge queue)`.
+
+The queue runs its checks on a temporary commit (branch
+`gh-readonly-queue/<base>/pr-<n>-<sha>`): the pull request merged with the
+default branch and the pull requests ahead of it. So a check can fail in the
+queue after it passed on the pull request. When GitHub removes a pull
+request from the queue, the order reads why, and the queue's latest run:
+
+- **A check failed or timed out:** the order handles it like any failed
+  check. A billing stop pauses checks; when a person turns the pause off,
+  the order adds the pull request to the queue again. Any other failure
+  turns the pull request back into a draft and opens an investigation of
+  the queue's run, and the mayor gets `Check failed: ... in the merge queue`.
+- **Anything else,** such as a conflict or a person taking it out: the
+  order mails the mayor `Removed from the merge queue:` with GitHub's reason.
+
+The order never adds a head to the queue again after GitHub removed it, so a
+failing queue run does not repeat. A new push starts over. A person can also
+add the pull request back on GitHub; the order then follows it again. It
+also follows a pull request that a person added to the queue.
 
 ### Requirements and settings
 

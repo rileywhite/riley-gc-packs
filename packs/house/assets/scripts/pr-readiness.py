@@ -38,11 +38,16 @@ gc.build.pr_checks_at). It records again only when a push changes the head or
 the result changes. The notify order mails each new result once.
 
 City settings (see city-settings.py) change what it does:
-  auto-merge on     a finished build's ready pull request is squash-merged
-                    once GitHub's merge state is CLEAN, a required check has
+  auto-merge on     a finished build's ready pull request is merged once
+                    GitHub's merge state is CLEAN, a required check has
                     passed (a skip is not a pass), no check has failed and
-                    its review approved it; only the head that was checked
-                    is merged (gc.build.pr_auto_merged_at). A refused merge
+                    its review approved it. Where the default branch has a
+                    merge queue, the order adds the pull request to the
+                    queue, once per head (gc.build.pr_queued_at), and GitHub
+                    merges it when the queue's checks pass. Otherwise the
+                    order squash-merges it. Either way only the head that
+                    was checked is merged, and gc.build.pr_auto_merged_at is
+                    recorded when it merges. A refused merge or queue entry
                     is retried, up to 3 times per head
   checks-paused on  no pull request is marked ready, re-run or merged. The
                     order turns it on when a check failed because GitHub
@@ -60,6 +65,16 @@ a billing stop (`--billing`). For a filed bug, the order checks out the pull
 request's branch in worktrees/<bug>, so a build of the bug works on the
 pull request, and mails the mayor to launch it. If the fix build opens a new
 pull request instead, the order closes the old one with a link.
+
+A merge queue runs its checks on a temporary commit (branch
+gh-readonly-queue/<base>/pr-<n>-<sha>), not on the pull request's head. The
+order follows each pull request it added to the queue, or found in it. When
+GitHub removes one for a failed or timed-out check, the order handles that
+like any failed check: a billing stop pauses checks, and anything else gets
+an investigation of the queue's run. When GitHub removes one for any other
+reason (a conflict, or a person took it out), the order mails the mayor. It
+never adds a head back to the queue after GitHub removed it: a new push
+starts over.
 
 For each finished build it records the outcome on the build's workflow root,
 in `gc.build.pr_readiness` (with `gc.build.pr_readiness_pr`, the pull
@@ -616,6 +631,16 @@ def failed_check_runs(pr):
             and (c.get("conclusion") or "").upper() in FAILED_CONCLUSIONS]
 
 
+def billing_in_jobs(repo, job_ids):
+    """True when GitHub's annotations on one of these jobs (up to five) say
+    it was not run for billing."""
+    for job in job_ids[:5]:
+        notes, _ = gh_json(["api", f"repos/{repo}/check-runs/{job}/annotations"])
+        if any(BILLING_RE.search((n or {}).get("message") or "") for n in notes or []):
+            return True
+    return False
+
+
 def billing_stop(repo, pr, e):
     """True when a failed check failed because GitHub would not run it for
     billing. Reads the annotations of up to five failed jobs, once per head
@@ -625,17 +650,75 @@ def billing_stop(repo, pr, e):
     cached = e.get("billing_checked") or {}
     if cached.get("sig") == sig:
         return cached.get("stop", False)
-    stop = False
-    for c in runs[:5]:
-        m = re.search(r"/job/(\d+)", c.get("detailsUrl") or "")
-        if not m:
-            continue
-        notes, _ = gh_json(["api", f"repos/{repo}/check-runs/{m.group(1)}/annotations"])
-        if any(BILLING_RE.search((n or {}).get("message") or "") for n in notes or []):
-            stop = True
-            break
+    jobs = [m.group(1) for m in (re.search(r"/job/(\d+)", c.get("detailsUrl") or "") for c in runs) if m]
+    stop = billing_in_jobs(repo, jobs)
     e["billing_checked"] = {"sig": sig, "stop": stop}
     return stop
+
+
+# ── merge queues ────────────────────────────────────────────────────────
+
+QUEUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id state headRefOid isMergeQueueEnabled isInMergeQueue
+      mergeQueueEntry { state position }
+      timelineItems(last: 10, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+        nodes { __typename ... on AddedToMergeQueueEvent { createdAt }
+                ... on RemovedFromMergeQueueEvent { createdAt reason } }
+      }
+    }
+  }
+}"""
+
+ENQUEUE = """mutation($id: ID!, $head: GitObjectID!) {
+  enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
+    mergeQueueEntry { state position }
+  }
+}"""
+
+# GitHub's removal reasons are free text; these words mean a check failed
+# or ran out of time.
+QUEUE_CHECK_RE = re.compile(r"check|time[ds]?[ _-]?out", re.I)
+QUEUE_FAILED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale", "error"}
+QUEUE_MISSING_RUNS = 3
+
+
+def queue_info(repo, num):
+    """A pull request's merge-queue facts, from GitHub's GraphQL API (gh 2.45
+    has no queue fields in `gh pr view`). None when it cannot be read."""
+    owner, name = repo.split("/", 1)
+    data, err = gh_json(["api", "graphql", "-f", f"query={QUEUE_QUERY}", "-f", f"owner={owner}",
+                         "-f", f"name={name}", "-F", f"number={num}"])
+    p = (((data or {}).get("data") or {}).get("repository") or {}).get("pullRequest")
+    if not p:
+        warn(f"{pr_key(repo, num)}: cannot read its merge queue state: {err}")
+        return None
+    entry = p.get("mergeQueueEntry") or {}
+    return {"id": p.get("id"), "state": p.get("state"), "head": p.get("headRefOid"),
+            "enabled": bool(p.get("isMergeQueueEnabled")), "in_queue": bool(p.get("isInMergeQueue")),
+            "entry_state": entry.get("state") or "", "position": entry.get("position"),
+            "events": [n for n in ((p.get("timelineItems") or {}).get("nodes") or []) if n]}
+
+
+def queue_runs(repo, base, num, since):
+    """The merge queue's workflow runs for pull request num since a time
+    (ISO 8601), newest first."""
+    data, err = gh_json(["run", "list", "-R", repo, "--event", "merge_group", "--limit", "100", "--json",
+                         "databaseId,headBranch,status,conclusion,createdAt,url,workflowName"])
+    if data is None:
+        warn(f"{pr_key(repo, num)}: cannot list the merge queue's runs: {err}")
+        return None
+    prefix = f"gh-readonly-queue/{base}/pr-{num}-"
+    runs = [r for r in data if (r.get("headBranch") or "").startswith(prefix) and (r.get("createdAt") or "") >= since]
+    return sorted(runs, key=lambda r: r.get("createdAt") or "", reverse=True)
+
+
+def failed_jobs(repo, run_id):
+    """The failed jobs of a workflow run: [(job id, name, conclusion)]."""
+    data, _ = gh_json(["api", f"repos/{repo}/actions/runs/{run_id}/jobs"])
+    return [(str(j.get("id")), j.get("name") or "job", j.get("conclusion") or "")
+            for j in (data or {}).get("jobs") or [] if (j.get("conclusion") or "").lower() in QUEUE_FAILED]
 
 
 def run_ids(pr, failed_only=True):
@@ -701,6 +784,12 @@ def pause_checks(state, repo, where):
         n = cancel_runs(repo)
         pause["cancelled"].append(repo)
         log(f"{repo}: checks paused; cancelled {n} run(s)")
+
+
+def queued_status(info, note=""):
+    pos = f"position {info['position']}" if info.get("position") else "in the queue"
+    st = (info.get("entry_state") or "").lower().replace("_", " ")
+    return f"queued to merge: {pos}" + (f", {st}" if st else "") + (f" ({note})" if note else "")
 
 
 def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
@@ -788,7 +877,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
                "--set-metadata", f"gc.build.pr_readiness_at={iso(NOW)}"), cwd=CITY)
         root.setdefault("metadata", {})["gc.build.pr_readiness"] = value
 
-    def open_investigation(num, root, failed):
+    def open_investigation(num, root, failed, queue_run_ids=None):
         pr, e = prs[num], entry(num)
         key, head = pr_key(repo, num), pr["headRefOid"]
         if (e.get("check") or {}).get("head") == head:
@@ -796,8 +885,13 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         md = {INV + "repo": repo, INV + "pr": str(num), INV + "rig": rig, INV + "root": root["id"],
               INV + "head": head, INV + "branch": pr.get("headRefName", ""), INV + "url": pr["url"],
               INV + "failed": failed}
+        where = ""
+        if queue_run_ids is not None:
+            md[INV + "queue_runs"] = ",".join(queue_run_ids)
+            where = (" in the merge queue, which tests it merged with the default branch and any pull "
+                     "requests queued ahead of it")
         desc = (f"Checks failed on pull request {pr['url']} (build {root['id']} in rig {rig}), "
-                f"head {head[:12]}: {failed}.\n\n"
+                f"head {head[:12]}{where}: {failed}.\n\n"
                 f"The check-investigator finds why and files a bug to fix it, even for a flaky failure. "
                 f"Evidence: `pr-readiness.py --investigation <this bead>`.")
         ok, out = act(f"open a check investigation for {key}",
@@ -847,14 +941,28 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         if any(s not in ("pass", "skipping") for s in states) or "pass" not in states:
             e["status"] = "ready: auto-merge waits for its required checks"
             return
-        cmd = ["gh", "pr", "merge", str(num), "-R", repo, "--squash", "--match-head-commit", head]
+        info = queue_info(repo, num)
+        if info is None:
+            e["status"] = "ready: auto-merge waits (cannot read the merge queue)"
+            return
+        if info["in_queue"]:
+            # Someone else added it; follow it like our own.
+            e["queue"] = {"head": head, "at": NOW, "by": "someone else"}
+            e["status"] = queued_status(info, "someone else added it")
+            return
+        if info["enabled"]:
+            what = "add it to the merge queue"
+            cmd = ["gh", "api", "graphql", "-f", f"query={ENQUEUE}", "-f", f"id={info['id']}", "-f", f"head={head}"]
+        else:
+            what = "merge it"
+            cmd = ["gh", "pr", "merge", str(num), "-R", repo, "--squash", "--match-head-commit", head]
         if DRY:
-            ok = act(f"auto-merge {key}", cmd)[0]
+            ok = act(f"auto-merge {key}: {what}", cmd)[0]
         else:
             rc, out, err = run(cmd)
             ok = rc == 0
             if not ok:
-                log(f"{key}: GitHub refused the merge: {((err or out).strip().splitlines() or [''])[-1]}")
+                log(f"{key}: GitHub refused to {what}: {((err or out).strip().splitlines() or [''])[-1]}")
         if not ok:
             # GitHub can refuse for reasons that clear on their own, such as
             # a check it still expects. Try again next run, a few times.
@@ -864,17 +972,120 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             if count >= MERGE_ATTEMPTS:
                 warn(f"{key}: auto-merge refused {count} times; giving up on head {head[:12]}")
                 mail_mayor(f"Auto-merge failed: {key}",
-                           f"Auto-merge is on, and {pr['url']} passed its required checks, but `gh pr merge` "
-                           f"was refused {count} times on head {head[:12]} (see the pr-readiness order's log). "
+                           f"Auto-merge is on, and {pr['url']} passed its required checks, but GitHub refused "
+                           f"to {what} {count} times on head {head[:12]} (see the pr-readiness order's log). "
                            f"The order stops trying this head; a new push starts over. Tell the user.",
                            f"auto-merge-failed:{key}:{head}")
             return
         e.pop("merge_failed", None)
+        if info["enabled"]:
+            e["queue"] = {"head": head, "at": NOW, "by": "order"}
+            record_on_root(root, {"gc.build.pr_queued_at": iso(NOW),
+                                  "gc.build.pr_queue": f"queued by the pr-readiness order, {iso(NOW)}"},
+                           f"PR #{num} added to the merge queue by the pr-readiness order: auto-merge is on and "
+                           f"its required checks passed on {head[:12]}. GitHub merges it once the queue's "
+                           f"checks pass.")
+            e["status"] = "queued to merge: added to the merge queue"
+            log(f"{key}: added to the merge queue")
+            return
         record_on_root(root, {"gc.build.pr_auto_merged_at": iso(NOW)},
                        f"PR #{num} squash-merged by the pr-readiness order: auto-merge is on and its "
                        f"required checks passed on {head[:12]}.")
         e["status"] = "merged automatically"
         log(f"{key}: merged automatically")
+
+    def follow_queue(num, root):
+        """Follow a pull request in the merge queue. True when it is queued,
+        or was removed from the queue for its current head, so auto_merge
+        must not add it again."""
+        pr, e = prs[num], entry(num)
+        key, head = pr_key(repo, num), pr["headRefOid"]
+        q = e.get("queue")
+        if not q:
+            return False
+        if q.get("head") != head:
+            # A push takes a pull request out of the queue; the new head
+            # starts over.
+            e.pop("queue", None)
+            return False
+        info = queue_info(repo, num)
+        if info is None:
+            e["status"] = "ready: in the merge queue? cannot read it"
+            return True
+        if info["state"] != "OPEN":
+            return True  # merged or closed just now; recorded next run
+        if info["in_queue"]:
+            if q.get("removed"):
+                q.pop("removed", None)
+                q["by"] = "someone else"
+            q.pop("missing", None)
+            e["status"] = queued_status(info, "someone else added it" if q.get("by") != "order" else "")
+            return True
+        if q.get("removed"):
+            e["status"] = f"ready: removed from the merge queue ({q['removed']}); not added again"
+            return True
+        since = iso(q.get("at", NOW) - 120)
+        removed = [ev for ev in info["events"] if ev.get("__typename") == "RemovedFromMergeQueueEvent"
+                   and (ev.get("createdAt") or "") >= since]
+        reason = (removed[-1].get("reason") or "").strip() if removed else ""
+        runs = queue_runs(repo, base, num, since)
+        if runs is None:
+            e["status"] = "ready: left the merge queue; cannot read the queue's runs"
+            return True
+        # Only the queue's latest finished run counts: an earlier one may have
+        # been cancelled when a pull request ahead of it left the queue. A
+        # cancelled run alone is not a failure, because taking a pull request
+        # out of the queue cancels its run too.
+        done = [r for r in runs if (r.get("status") or "").lower() == "completed"]
+        concl = (done[0].get("conclusion") or "").lower() if done else ""
+        evidence = done[:1] if concl in QUEUE_FAILED else []
+        hard = bool(evidence) and concl != "cancelled"
+        check_reason = bool(QUEUE_CHECK_RE.search(reason))
+        if not removed and not hard:
+            # Out of the queue with no removal recorded yet: GitHub may still
+            # be merging it. Look again, a few times.
+            q["missing"] = q.get("missing", 0) + 1
+            if q["missing"] < QUEUE_MISSING_RUNS:
+                e["status"] = "ready: left the merge queue; waiting for GitHub to say why"
+                return True
+        jobs = [j for r in evidence for j in failed_jobs(repo, r["databaseId"])]
+        if jobs and billing_in_jobs(repo, [j[0] for j in jobs]):
+            pause_checks(state, repo, f"{key} (in the merge queue)")
+        if SETTINGS["checks-paused"] and (hard or check_reason or concl == "cancelled"):
+            # The queue's runs could not run, or the pause cancelled
+            # them. Add it to the queue again when the pause ends.
+            state["stopped"][key] = {"head": head, "runs": [], "queue": True, "at": NOW}
+            q["removed"] = "checks stopped by the pause"
+            record_checks(rig, root, pr, "stopped: checks paused (in the merge queue)")
+            record_on_root(root, {"gc.build.pr_queue": f"removed: checks stopped by the pause, {iso(NOW)}"},
+                           f"PR #{num} left the merge queue while checks are paused. The pr-readiness "
+                           f"order adds it again when a person turns the pause off.")
+            e["status"] = "ready: left the merge queue, checks paused; added again after the pause"
+            return True
+        if hard or check_reason:
+            names = sorted({j[1] for j in jobs}) or sorted({r.get("workflowName") or "check" for r in evidence}) \
+                or [reason or "the queue's checks"]
+            failed = ", ".join(names) + " in the merge queue"
+            q["removed"] = f"check failed: {', '.join(names)}"
+            record_on_root(root, {"gc.build.pr_queue": f"removed: {failed}, {iso(NOW)}"},
+                           f"PR #{num} was removed from the merge queue: {failed}"
+                           + (f" (GitHub: {reason})" if reason else "") + ".")
+            record_checks(rig, root, pr, "failed: " + failed)
+            open_investigation(num, root, failed, [str(r["databaseId"]) for r in evidence])
+            return True
+        q["removed"] = reason or "GitHub gave no reason"
+        record_on_root(root, {"gc.build.pr_queue": f"removed: {q['removed']}, {iso(NOW)}"},
+                       f"PR #{num} was removed from the merge queue: {q['removed']}. The pr-readiness order "
+                       f"does not add this head again.")
+        mail_mayor(f"Removed from the merge queue: {key} ({q['removed']})",
+                   f"GitHub removed {pr['url']} from the merge queue, and no check failed: {q['removed']}.\n\n"
+                   f"The pr-readiness order does not add head {head[:12]} to the queue again. A new push starts "
+                   f"over; or a person can add it back on GitHub, and the order follows it again.\n\n"
+                   f"Tell the user.",
+                   f"queue-removed:{key}:{head}")
+        e["status"] = f"ready: removed from the merge queue ({q['removed']}); not added again"
+        log(f"{key}: removed from the merge queue: {q['removed']}")
+        return True
 
     def after_ready(num, root):
         """A finished build's pull request is ready: watch its checks."""
@@ -887,6 +1098,11 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             elif SETTINGS["checks-paused"]:
                 e["status"] = "ready: its checks were stopped; re-run when checks are unpaused"
                 return
+            elif stopped.get("queue"):
+                # The pause took it out of the merge queue: auto_merge adds
+                # it again.
+                del state["stopped"][key]
+                e.pop("queue", None)
             else:
                 for rid in stopped.get("runs") or run_ids(pr):
                     act(f"re-run failed jobs of run {rid}", ["gh", "run", "rerun", rid, "--failed", "-R", repo])
@@ -917,6 +1133,8 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             open_investigation(num, root, result[len("failed: "):])
             return
         record_checks(rig, root, pr)
+        if follow_queue(num, root):
+            return
         auto_merge(num, root)
 
     # A check fix that opened a new pull request replaces the old one.
@@ -1246,6 +1464,26 @@ def investigation_evidence(bead_id):
     if pr.get("headRefOid") != m.get(INV + "head"):
         print(f"\nNOTE: the pull request's head is now {pr.get('headRefOid', '')[:12]}; it was pushed after "
               f"the failure.")
+    queue = [r for r in (m.get(INV + "queue_runs") or "").split(",") if r]
+    if INV + "queue_runs" in m:
+        print(f"  state   {pr.get('state')}\n\nThe checks failed in the merge queue, not on the pull request's head "
+              f"(its own checks passed). The queue runs them on a temporary commit: the pull request merged "
+              f"with the default branch and any pull requests queued ahead of it. The cause can be in that "
+              f"combination.\n\nFailed jobs of the queue's run (logs: gh api "
+              f"repos/{repo}/actions/jobs/<job>/logs):")
+        for rid in queue:
+            jobs = failed_jobs(repo, rid)
+            if not jobs:
+                print(f"  - run {rid}: no failed job listed (it may have been cancelled or timed out)")
+            for job, name, concl in jobs:
+                print(f"  - run {rid} / {name}: {concl}  job {job}  "
+                      f"https://github.com/{repo}/actions/runs/{rid}/job/{job}")
+                notes, _ = gh_json(["api", f"repos/{repo}/check-runs/{job}/annotations"])
+                for n in (notes or [])[:5]:
+                    print(f"      annotation: {(n.get('message') or '').strip()[:300]}")
+        if not queue:
+            print("  (no failed queue run was found; GitHub's reason for removing it is in the failed field)")
+        return 0
     print(f"  state   {pr.get('state')}\n\nFailed checks (logs: gh api repos/{repo}/actions/jobs/<job>/logs):")
     for c in failed_check_runs(pr):
         job = re.search(r"/job/(\d+)", c.get("detailsUrl") or "")
@@ -1321,6 +1559,10 @@ def record_end(key, e):
               "--set-metadata", f"gc.build.pr_readiness_at={iso(NOW)}")
     if merged and pr.get("mergedAt"):
         args += ["--set-metadata", f"gc.build.pr_merged_at={pr['mergedAt']}"]
+        if (e.get("queue") or {}).get("by") == "order":
+            # The order added it to the merge queue; the queue merged it.
+            args += ["--set-metadata", f"gc.build.pr_auto_merged_at={pr['mergedAt']}",
+                     "--set-metadata", f"gc.build.pr_queue=merged, {pr['mergedAt']}"]
     replaced = (e.get("check") or {}).get("replaced_by")
     if not merged and replaced:
         args += ["--set-metadata", f"gc.build.pr_replaced_by={replaced}"]

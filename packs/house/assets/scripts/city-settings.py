@@ -4,8 +4,10 @@
 Three settings change what the house orders and the mayor do. Each is on or
 off, and records who changed it, when and why:
 
-  auto-merge     on: the pr-readiness order squash-merges a finished build's
-                 ready pull request once its required GitHub checks pass.
+  auto-merge     on: the pr-readiness order merges a finished build's ready
+                 pull request once its required GitHub checks pass: it adds
+                 it to the merge queue where the branch has one, and
+                 squash-merges it otherwise.
                  off (default): the pull request waits for a person.
   hold-new-work  on: the mayor launches no new builds; running builds go on.
                  Failed-check investigations wait until it is off.

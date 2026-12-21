@@ -309,7 +309,11 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             [ "$OUTCOME" = pass ] || SUBJECT="$SUBJECT (run outcome: ${OUTCOME:-none})"
         elif jq -e 'index("pr:merged")' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="PR merged: $LABEL, PR #${PR_URL##*/}"
-            [ -n "$(mget gc.build.pr_auto_merged_at)" ] && SUBJECT="$SUBJECT (merged automatically)"
+            if [ -n "$(mget gc.build.pr_auto_merged_at)" ] && [ -n "$(mget gc.build.pr_queued_at)" ]; then
+                SUBJECT="$SUBJECT (merged by the merge queue)"
+            elif [ -n "$(mget gc.build.pr_auto_merged_at)" ]; then
+                SUBJECT="$SUBJECT (merged automatically)"
+            fi
         elif jq -e 'index("pr:closed")' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="PR closed without merging: $LABEL, PR #${PR_URL##*/}"
             [ -n "$(mget gc.build.pr_replaced_by)" ] && SUBJECT="$SUBJECT (replaced by #$(mget gc.build.pr_replaced_by), which fixes its failed check)"
@@ -370,6 +374,7 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
                 echo "PR readiness: the PR stays a draft while the run is going"
             fi
             [ -n "$CHECKS" ] && echo "Checks:       $CHECKS${CHECKS_HEAD:+ (head ${CHECKS_HEAD:0:12})}"
+            [ -n "$(mget gc.build.pr_queue)" ] && echo "Merge queue:  $(mget gc.build.pr_queue)"
             [ -n "$ART_ROOT" ] && echo "Artifacts:    $ART_ROOT"
         )"
 
