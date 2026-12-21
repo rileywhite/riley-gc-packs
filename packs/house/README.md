@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.25.0"
+   version = "0.26.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.25.0"
+   version = "0.26.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.25.0"
+   version = "0.26.0"
    ```
 
 2. Run `gc import install`.
@@ -544,6 +544,63 @@ enabled = false
 
 [[orders.overrides]]
 name = "pr-steward"
+enabled = false
+```
+
+## Deleting the steps of finished builds
+
+The `prune-workflow-steps` order deletes the step beads of workflow runs that
+finished more than 15 days ago.
+
+Build formulas, such as `build-basic` and `compound-build`, keep each step as
+an ordinary bead, so that Gas City can retry, observe and resume it. The core
+`reaper` order deletes only short-lived beads (wisps), so nothing else ever
+deletes these steps. Each build leaves dozens of closed steps and hundreds of
+dependency links in its rig's store, and the store keeps growing.
+
+In the city store and every rig store, it deletes a step when all of these
+hold:
+
+- **The run is finished:** the step's workflow root is closed, and was last
+  closed or changed more than 15 days ago. The `pr-readiness` order reads a
+  run's steps for 14 days after it closes, and the workflow notices read them
+  again when the root changes, for example when its pull request merges.
+- **The step is closed and not pinned,** and is not a workflow root itself.
+- **Nothing open needs it:** no bead that is still open depends on it, or
+  mentions its ID in its description, notes or comments. These are the same
+  protections `bd purge` and `bd prune` give.
+
+It never deletes a workflow root, so a run's review verdicts, pull request and
+publish status stay. It never deletes tasks, bugs or other work. Links from
+closed beads to a deleted step, such as from the run's root, are removed with
+the step. Deletion is permanent; the Dolt backups are the only copy.
+
+- **Schedule:** a 6-hour cooldown. A large backlog is deleted in batches over
+  several runs.
+- **No agent:** it runs as a script.
+
+Optional environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PRUNE_WORKFLOW_STEPS_DRY_RUN` | `0` | `1` lists what would be deleted and deletes nothing |
+| `PRUNE_WORKFLOW_STEPS_AFTER_DAYS` | `15` | how long ago a run must have finished, in days |
+| `PRUNE_WORKFLOW_STEPS_BATCH` | `200` | beads per delete call |
+| `PRUNE_WORKFLOW_STEPS_BUDGET_SECS` | `900` | stop starting new batches after this long; the rest waits for the next run |
+
+To preview it, run this from the city root:
+
+```bash
+PRUNE_WORKFLOW_STEPS_DRY_RUN=1 GC_CITY=$PWD \
+  <house pack>/assets/scripts/prune-workflow-steps.py
+```
+
+To run it now: `gc order run prune-workflow-steps`. To turn it off, add this
+to the city's `city.toml`:
+
+```toml
+[[orders.overrides]]
+name = "prune-workflow-steps"
 enabled = false
 ```
 
