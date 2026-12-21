@@ -39,6 +39,27 @@ ISO 24495-1: READMEs, prompts and template fragments, comments in
 5. Open a pull request, and squash merge it. If it set a new version, tag
    and release it (see [Release](#release)).
 
+### Choose an order's trigger
+
+Give an exec order `trigger = "cooldown"`, not `trigger = "event"` on
+`bead.created`, `bead.updated` or `bead.closed`. Put the lookback window in
+the order's script.
+
+Why: the controller records each order run as a bead, which it creates and
+closes. That emits the same bead events, so an event order on them can fire
+itself again and again. In one city, an exec order on `bead.closed` fired 447
+times in an hour, about every 8 seconds. Signs of the loop:
+
+- `gc order history` grows every few seconds;
+- hundreds of `order.fired` events;
+- a fork-rate warning from `gc doctor`;
+- a flood of wake events for the control dispatcher.
+
+The fix was `trigger = "cooldown"` with `interval = "2m"`, and a script that
+reads the last 5 minutes of events. The house pack's orders all use cooldown
+triggers; see the comment in
+`packs/house/orders/notify-mayor-on-workflow-result.toml`.
+
 ### Versions
 
 The packs use [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
