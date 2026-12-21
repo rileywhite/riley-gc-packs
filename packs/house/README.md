@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.29.0"
+   version = "0.29.1"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.29.0"
+   version = "0.29.1"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.29.0"
+   version = "0.29.1"
    ```
 
 2. Run `gc import install`.
@@ -292,7 +292,8 @@ it checks each rig's top-level workflow runs. It mails the mayor, with
   cleans up and launches waiting work, so nobody needs to tell it about a
   merge.
 - a ready pull request's GitHub checks finish: `Checks passed:` when every
-  check passed, or `Check failed:` at the first failure, naming the check.
+  check passed and so did the repository's required checks (a skip is not a
+  pass), or `Check failed:` at the first failure, naming the check.
   The mayor tells the user. A push starts the checks again, and its result
   is a new notice.
 
