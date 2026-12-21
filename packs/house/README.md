@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.29.1"
+   version = "0.29.2"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.29.1"
+   version = "0.29.2"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.29.1"
+   version = "0.29.2"
    ```
 
 2. Run `gc import install`.
@@ -546,7 +546,7 @@ and why. All three are off until someone turns them on.
 
 | Setting | When it is on |
 |---|---|
-| `auto-merge` | The order merges a finished build's ready pull request once GitHub says it can merge (`mergeStateStatus` `CLEAN`), at least one required check passed, no check has failed and its review approved it. A skipped required check is not a pass. Where the default branch has a merge queue, the order adds the pull request to the queue (see "Merge queues"); otherwise it squash-merges it. Either way it merges only the head it checked, and records `gc.build.pr_auto_merged_at` when the pull request merges. If GitHub refuses, the order tries again on its next runs, and mails the mayor after 3 refusals |
+| `auto-merge` | The order merges a finished build's ready pull request once at least one required check passed, no check has failed and its review approved it. A skipped required check is not a pass. Where the default branch has a merge queue, the pull request must have no conflicts (`mergeable` `MERGEABLE`; GitHub reports every pull request on such a branch `BLOCKED`), and the order adds it to the queue (see "Merge queues"). Otherwise GitHub must say it can merge (`mergeStateStatus` `CLEAN`), and the order squash-merges it. Either way it merges only the head it checked, and records `gc.build.pr_auto_merged_at` when the pull request merges. If GitHub refuses, the order tries again on its next runs, and mails the mayor after 3 refusals |
 | `hold-new-work` | The mayor launches no new builds; running builds go on. Failed-check investigations wait to be dispatched |
 | `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing |
 
@@ -629,7 +629,8 @@ request from the queue, the order reads why, and the queue's latest run:
 The order never adds a head to the queue again after GitHub removed it, so a
 failing queue run does not repeat. A new push starts over. A person can also
 add the pull request back on GitHub; the order then follows it again. It
-also follows a pull request that a person added to the queue.
+also follows a pull request that a person added to the queue, whether
+auto-merge is on or off.
 
 ### Requirements and settings
 
