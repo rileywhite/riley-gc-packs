@@ -17,6 +17,13 @@
 #                           the run's pull request ready (gc.build.pr_ready_at)
 #   pr:merged               the run's pull request merged
 #   pr:closed               the run's pull request closed without merging
+#   checks:passed:<head>    every GitHub check passed on the ready pull
+#                           request's head commit (gc.build.pr_checks)
+#   checks:failed:<head>    a check failed on that head; sent at the first
+#                           failure, not when the last check finishes
+#
+# The pr-readiness order reads the checks and records the result on the root.
+# A push gives a new head, so its result is news again.
 #
 # Merges can come days after a run closed, so besides the runs that closed
 # within the lookback it also reads runs whose root changed within it. For
@@ -159,7 +166,10 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
                 (if .status == "closed" and ($m["gc.build.pr_readiness"] // "") == "ready"
                     and ($m["gc.build.pr_ready_at"] // "") != "" then "pr:ready" else empty end),
                 (($m["gc.build.pr_readiness"] // "") | if . == "merged" then "pr:merged"
-                   elif . == "closed without merging" then "pr:closed" else empty end)
+                   elif . == "closed without merging" then "pr:closed" else empty end),
+                (($m["gc.build.pr_checks_head"] // "")[0:12]) as $h
+                | (($m["gc.build.pr_checks"] // "") | if . == "passed" then "checks:passed:" + $h
+                   elif startswith("failed") then "checks:failed:" + $h else empty end)
               ]
             )
           }' "$TMPD/open.json" "$TMPD/closed.json" "$TMPD/updated.json" 2>/dev/null)" || ROOTS=""
@@ -232,6 +242,8 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
 
         [ -n "$PR_URL" ] || PR_URL="$(mget gc.build.pr_readiness_pr)"
         READINESS="$(mget gc.build.pr_readiness)"
+        CHECKS="$(mget gc.build.pr_checks)"
+        CHECKS_HEAD="$(mget gc.build.pr_checks_head)"
 
         # Source bead: the input convoy is titled "input convoy for <bead>".
         SOURCE=""
@@ -296,10 +308,14 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             SUBJECT="PR merged: $LABEL, PR #${PR_URL##*/}"
         elif jq -e 'index("pr:closed")' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="PR closed without merging: $LABEL, PR #${PR_URL##*/}"
+        elif jq -e 'any(startswith("checks:failed:"))' <<<"$NEW_KEYS" >/dev/null; then
+            SUBJECT="Check failed: $LABEL, PR #${PR_URL##*/} (${CHECKS#failed: })"
+        elif jq -e 'any(startswith("checks:passed:"))' <<<"$NEW_KEYS" >/dev/null; then
+            SUBJECT="Checks passed: $LABEL, PR #${PR_URL##*/}"
         elif [ "$NEW_KEYS" = '["pr:ready"]' ]; then
             SUBJECT="PR marked ready: $LABEL, $PR_PART (the run finished earlier)"
         else
-            WHAT="$(jq -r 'map(select(test("^(closed|pr):") | not)) | map(sub(":"; " ")) | join(", ")' <<<"$NEW_KEYS")"
+            WHAT="$(jq -r 'map(select(test("^(closed|pr|checks):") | not)) | map(sub(":"; " ")) | join(", ")' <<<"$NEW_KEYS")"
             SUBJECT="Review NOT approved, run still going: $LABEL ($WHAT)"
         fi
 
@@ -347,6 +363,7 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             elif [ -n "$PR_URL" ]; then
                 echo "PR readiness: the PR stays a draft while the run is going"
             fi
+            [ -n "$CHECKS" ] && echo "Checks:       $CHECKS${CHECKS_HEAD:+ (head ${CHECKS_HEAD:0:12})}"
             [ -n "$ART_ROOT" ] && echo "Artifacts:    $ART_ROOT"
         )"
 

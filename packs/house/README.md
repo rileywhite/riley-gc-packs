@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.26.0"
+   version = "0.27.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.26.0"
+   version = "0.27.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.26.0"
+   version = "0.27.0"
    ```
 
 2. Run `gc import install`.
@@ -290,6 +290,10 @@ it checks each rig's top-level workflow runs. It mails the mayor, with
 - a run's pull request merges, or closes without merging. The mayor then
   cleans up and launches waiting work, so nobody needs to tell it about a
   merge.
+- a ready pull request's GitHub checks finish: `Checks passed:` when every
+  check passed, or `Check failed:` at the first failure, naming the check.
+  The mayor tells the user. A push starts the checks again, and its result
+  is a new notice.
 
 Merges can come days after a run finished. So besides the runs that closed
 within the lookback, the order reads runs whose workflow root changed within
@@ -507,8 +511,17 @@ on the build's workflow root, in `gc.build.pr_readiness`: `ready`,
 the open list, it records `merged` (with `gc.build.pr_merged_at`) or
 `closed without merging`.
 
+Once a finished build's pull request is ready, the order also reads its
+GitHub checks, from the same `gh pr list` call it already makes. It records
+the result in `gc.build.pr_checks`: `passed` when every check passed (skipped
+and neutral count as passed), or `failed: <names>` as soon as one fails. With
+it go `gc.build.pr_checks_head`, the commit checked, and
+`gc.build.pr_checks_at`. It records again when a push changes the head or the
+result changes. A pull request with no checks records nothing.
+
 The workflow notice reports the outcome. Later notices follow when a held
-pull request goes ready (`PR marked ready:`) and when it merges
+pull request goes ready (`PR marked ready:`), when its checks pass
+(`Checks passed:`) or fail (`Check failed:`), and when it merges
 (`PR merged:`) or closes (`PR closed without merging:`). The mayor does not
 mark pull requests ready itself.
 

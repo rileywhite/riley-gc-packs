@@ -137,6 +137,18 @@ happened:
 When a pull request that was still a draft is marked ready later, you get a
 `PR marked ready:` notice. Tell the user that too.
 
+Once a finished build's pull request is ready, its GitHub checks run, and
+you get one notice about them:
+
+- `Checks passed:` every check passed. Tell the user the pull request is
+  ready to merge.
+- `Check failed:` a check failed; the subject names it. Tell the user which
+  check failed, with the PR link. Do not fix it or launch work for it unless
+  the user asks.
+
+A push to the pull request starts its checks again, and its result comes as a
+new notice.
+
 When one of the builds' pull requests merges, you get a `PR merged:` notice.
 The user does not need to tell you. Do what a merge calls for:
 
