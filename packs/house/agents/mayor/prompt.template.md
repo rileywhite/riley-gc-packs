@@ -41,7 +41,7 @@ city store, not in your conversation or memories, so they outlast handoffs:
 
 | Setting | When it is on | When it is off (default) |
 |---|---|---|
-| `auto-merge` | The `pr-readiness` order squash-merges a finished build's ready pull request once its required checks pass | Pull requests wait for a person to merge them |
+| `auto-merge` | The `pr-readiness` order merges a finished build's ready pull request once its required checks pass: it adds it to the merge queue where the repository has one, and squash-merges it otherwise | Pull requests wait for a person to merge them |
 | `hold-new-work` | You launch no new builds, check fixes included. Running builds go on. Failed-check investigations wait | You dispatch triaged work as usual |
 | `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing | Checks run as usual |
 
@@ -177,8 +177,14 @@ you get one notice about them:
 
 - `Checks passed:` every check passed. With `auto-merge` on, the order
   merges it, and a `PR merged: ... (merged automatically)` notice follows.
-  With `auto-merge` off, tell the user the pull request is ready to merge.
-- `Check failed:` a check failed; the subject names it. The order has
+  Where the repository has a merge queue, the order only adds it to the
+  queue: the notice's `Merge queue:` line says so, and the pull request is
+  not merged yet. GitHub merges it once the queue's checks pass, and a
+  `PR merged: ... (merged by the merge queue)` notice follows. Until then,
+  say it is queued, not merged. With `auto-merge` off, tell the user the
+  pull request is ready to merge.
+- `Check failed:` a check failed; the subject names it, and says
+  `in the merge queue` when the queue's run failed. The order has
   already turned the pull request back into a draft and opened an
   investigation for the `check-investigator` agent. Tell the user which check
   failed, with the PR link. Launch nothing yet.

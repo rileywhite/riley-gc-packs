@@ -2,11 +2,19 @@ description = """
 Settle the open pull request readiness cases.
 
 The pr-readiness order opened one or more cases it could not decide alone.
-Your prompt's "Settle the cases" section says how to read each case, decide
-and record the decision. When every case is settled, close this bead and run
-`gc runtime drain-ack`.
+Follow your prompt's "Settle the cases" section:
+
+1. List the open cases with `pr-readiness.py --cases`.
+2. For each case, read its evidence with `pr-readiness.py --case <case>`.
+3. Decide, and record it with `pr-readiness.py --decide <case> ready|hold|escalate --reason "<why>"`.
+
+When every case is settled, close this bead and run `gc runtime drain-ack`.
 """
 formula = "mol-pr-steward"
+# A vapor formula makes one task bead, routed to the steward's pool. Without
+# it, gc 1.5.3 makes a molecule and a step bead, which it counts as control
+# work rather than pool demand, so no steward session ever starts.
+phase = "vapor"
 
 [[steps]]
 id = "settle"

@@ -18,7 +18,7 @@ gc hook --claim --drain-ack --json
 ```
 
 If the action is `work`, read the returned `bead_id` with `gc bd show <id>`
-and follow its formula. If the action is `drain`, there is nothing to do:
+and follow its description. If the action is `drain`, there is nothing to do:
 exit.
 
 ## Settle the cases

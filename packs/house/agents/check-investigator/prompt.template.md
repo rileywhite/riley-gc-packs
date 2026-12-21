@@ -29,7 +29,11 @@ Call it `PRR` below.
 
 1. Read the evidence: `PRR --investigation <bead>`. It names the pull
    request, its head commit, its branch, and each failed check with its job
-   id and GitHub's annotations.
+   id and GitHub's annotations. If it says the check failed in the merge
+   queue, the queue ran it on a temporary commit: the pull request merged
+   with the default branch and the pull requests queued ahead of it. The
+   cause can be in that combination, such as a clash with a change that
+   merged first. Say so in the bug when it is.
 2. Read the log of each failed job:
    `gh api repos/<owner>/<repo>/actions/jobs/<job>/logs | tail -300`. Read
    more of it when the cause is earlier.

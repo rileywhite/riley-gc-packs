@@ -16,8 +16,9 @@
 #     pr-steward.toml).
 #
 # Once a finished build's pull request is ready, it watches its checks:
-#   - with the auto-merge setting on, it squash-merges the pull request when
-#     its required checks pass;
+#   - with the auto-merge setting on, it merges the pull request when its
+#     required checks pass: it adds it to the merge queue where the default
+#     branch has one (and follows it there), and squash-merges it otherwise;
 #   - a check that GitHub would not run for billing turns the checks-paused
 #     setting on and cancels the repository's runs;
 #   - any other failure goes to the check-investigator agent, which files a
