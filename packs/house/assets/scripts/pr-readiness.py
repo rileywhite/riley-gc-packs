@@ -662,7 +662,10 @@ def stale_failures(pr):
     outage that the pause covered, not a new one."""
     if not UNPAUSED_AT:
         return []
-    return [c for c in failed_check_runs(pr) if (c.get("completedAt") or "") < UNPAUSED_AT]
+    # A check with no completion time (GitHub writes 0001-01-01 for none)
+    # is never counted as old.
+    return [c for c in failed_check_runs(pr)
+            if (c.get("completedAt") or "") > "1970" and c["completedAt"] < UNPAUSED_AT]
 
 
 def billing_stop(repo, pr, e):
