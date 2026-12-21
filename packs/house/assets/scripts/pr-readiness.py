@@ -53,8 +53,10 @@ City settings (see city-settings.py) change what it does:
                     order turns it on when a check failed because GitHub
                     Actions is out of minutes, cancels the repository's
                     queued and running workflow runs, and mails the mayor.
-                    When a person turns it off, the checks it stopped are
-                    re-run.
+                    When a person turns it off, the checks it stopped and
+                    the runs it cancelled are re-run. A billing failure that
+                    finished before that is left over from the same outage:
+                    the order re-runs it rather than pausing again.
   hold-new-work on  failed-check investigations wait to be dispatched.
 
 When a check fails for any other reason, the order opens an investigation
@@ -171,6 +173,8 @@ SETTINGS_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "city
 # your spending limit needs to be increased."
 BILLING_RE = re.compile(r"spending limit|account payments have failed|billing (&|and) plans", re.I)
 SETTINGS = {"auto-merge": False, "hold-new-work": True, "checks-paused": True}
+# When a person last turned checks-paused off (ISO 8601), or "".
+UNPAUSED_AT = ""
 RERUN_GRACE_SECS = 600
 MERGE_ATTEMPTS = 3
 
@@ -641,16 +645,37 @@ def billing_in_jobs(repo, job_ids):
     return False
 
 
+def job_id(c):
+    m = re.search(r"/job/(\d+)", c.get("detailsUrl") or "")
+    return m.group(1) if m else None
+
+
+def run_id(c):
+    m = re.search(r"/actions/runs/(\d+)", c.get("detailsUrl") or "")
+    return m.group(1) if m else None
+
+
+def stale_failures(pr):
+    """Failed check runs that finished before a person last turned
+    checks-paused off. A billing failure among them is left over from the
+    outage that the pause covered, not a new one."""
+    if not UNPAUSED_AT:
+        return []
+    return [c for c in failed_check_runs(pr) if (c.get("completedAt") or "") < UNPAUSED_AT]
+
+
 def billing_stop(repo, pr, e):
     """True when a failed check failed because GitHub would not run it for
     billing. Reads the annotations of up to five failed jobs, once per head
-    and set of failures."""
-    runs = failed_check_runs(pr)
+    and set of failures. Failures from before the last unpause do not
+    count."""
+    stale = stale_failures(pr)
+    runs = [c for c in failed_check_runs(pr) if c not in stale]
     sig = [pr.get("headRefOid"), sorted(c.get("name") or "" for c in runs)]
     cached = e.get("billing_checked") or {}
     if cached.get("sig") == sig:
         return cached.get("stop", False)
-    jobs = [m.group(1) for m in (re.search(r"/job/(\d+)", c.get("detailsUrl") or "") for c in runs) if m]
+    jobs = [j for j in (job_id(c) for c in runs) if j]
     stop = billing_in_jobs(repo, jobs)
     e["billing_checked"] = {"sig": sig, "stop": stop}
     return stop
@@ -741,6 +766,9 @@ def load_settings():
              f"{(err or out).strip()[-200:]}")
         return
     SETTINGS = {k: (data.get(k) or {}).get("value") == "on" for k in SETTINGS}
+    global UNPAUSED_AT
+    cp = data.get("checks-paused") or {}
+    UNPAUSED_AT = (cp.get("at") or "") if cp.get("value") == "off" else ""
 
 
 def set_setting(name, value, reason):
@@ -758,9 +786,11 @@ def cancel_runs(repo):
     for st in ("queued", "in_progress", "waiting", "pending", "requested"):
         data, _ = gh_json(["run", "list", "-R", repo, "--status", st, "--limit", "100", "--json", "databaseId"])
         ids.update(str(r["databaseId"]) for r in data or [] if r.get("databaseId"))
+    cancelled = []
     for rid in sorted(ids):
-        act(f"cancel run {rid} in {repo}", ["gh", "run", "cancel", rid, "-R", repo])
-    return len(ids)
+        if act(f"cancel run {rid} in {repo}", ["gh", "run", "cancel", rid, "-R", repo])[0]:
+            cancelled.append(rid)
+    return cancelled
 
 
 def pause_checks(state, repo, where):
@@ -781,9 +811,28 @@ def pause_checks(state, repo, where):
                        f"The order then re-runs the checks it stopped.\n\nTell the user.",
                        f"checks-paused:{pause['since']}")
     if repo not in pause["cancelled"]:
-        n = cancel_runs(repo)
+        runs = cancel_runs(repo)
         pause["cancelled"].append(repo)
-        log(f"{repo}: checks paused; cancelled {n} run(s)")
+        pause.setdefault("cancelled_runs", {})[repo] = runs
+        log(f"{repo}: checks paused; cancelled {len(runs)} run(s)")
+
+
+def rerun_cancelled(state):
+    """The pause has ended: re-run every workflow run the pause cancelled.
+    A merge queue's runs are left alone; the order adds those pull requests
+    to the queue again."""
+    pause = state.get("pause") or {}
+    # The pull requests' stopped runs are re-run on their own (after_ready).
+    stopped = {str(r) for s in state.get("stopped", {}).values() for r in s.get("runs") or []}
+    for repo, runs in (pause.get("cancelled_runs") or {}).items():
+        for rid in runs:
+            if rid in stopped:
+                continue
+            data, _ = gh_json(["run", "view", rid, "-R", repo, "--json", "event,status,conclusion"])
+            if not data or data.get("event") == "merge_group" or (data.get("status") or "").lower() != "completed" \
+                    or (data.get("conclusion") or "").lower() != "cancelled":
+                continue  # gone, the queue's, already re-run, or finished on its own
+            act(f"re-run run {rid} in {repo}, cancelled by the pause", ["gh", "run", "rerun", rid, "-R", repo])
 
 
 def queued_status(info, note=""):
@@ -1119,6 +1168,22 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             # short while after a re-run.
             e["status"] = "ready: checks re-running after the pause"
             return
+        if result and result.startswith("failed") and not SETTINGS["checks-paused"]:
+            # A check GitHub did not run for billing before the pause ended
+            # is re-run, once per head, rather than pausing or investigated.
+            done = e.get("stale_billing") or {}
+            if done.get("head") != head:
+                runs = sorted({run_id(c) for c in stale_failures(pr)
+                               if run_id(c) and job_id(c) and billing_in_jobs(repo, [job_id(c)])})
+                e["stale_billing"] = {"head": head, "runs": runs}
+                if runs:
+                    for rid in runs:
+                        act(f"re-run failed jobs of run {rid}, not run for billing before the pause ended",
+                            ["gh", "run", "rerun", rid, "--failed", "-R", repo])
+                    e["rerun"] = {"head": head, "at": NOW}
+                    e["status"] = "ready: re-ran checks GitHub did not run before the pause ended"
+                    log(f"{key}: re-ran {len(runs)} run(s) left over from the billing outage")
+                    return
         if result and result.startswith("failed"):
             if billing_stop(repo, pr, e):
                 pause_checks(state, repo, key)
@@ -1311,7 +1376,8 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
 def run_order():
     state = load_state()
     load_settings()
-    if not SETTINGS["checks-paused"]:
+    if not SETTINGS["checks-paused"] and state.get("pause"):
+        rerun_cancelled(state)
         state.pop("pause", None)
     cases = open_cases()
     cases_by_pr = {}

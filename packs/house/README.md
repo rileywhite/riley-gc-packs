@@ -572,8 +572,12 @@ for billing, with an annotation about payments or a spending limit. When the
 order sees one, it turns `checks-paused` on, cancels the repository's queued
 and running workflow runs, and mails the mayor. Only a person turns the pause
 off, because no agent can see the account's billing. The order then re-runs
-the failed jobs it stopped (`gh run rerun --failed`), and marks ready the
-drafts it held. Workflows that run on other events, such as pushes to the
+the failed jobs it stopped (`gh run rerun --failed`) and the runs it
+cancelled, and marks ready the drafts it held. A check that GitHub did not
+run for billing before the pause ended is left over from the same outage:
+when the order finds one on a pull request it marks ready, it re-runs it,
+once per head, rather than pausing checks again or opening an
+investigation. Workflows that run on other events, such as pushes to the
 default branch, are not paused.
 
 **Any other failure,** flaky ones included:
