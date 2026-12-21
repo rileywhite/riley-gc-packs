@@ -126,6 +126,9 @@ first_bead() {
 
 FAILED=0
 SENT=0
+# The city settings (auto-merge, hold new work, checks paused) go in every
+# notice, so the mayor sees them whenever it acts on one.
+SETTINGS_LINE="$(python3 "$(dirname "$0")/city-settings.py" show --line 2>/dev/null)" || SETTINGS_LINE=""
 
 # Bead lists run to hundreds of KB (each carries its formula description), too
 # big for a command-line argument, so they go through files.
@@ -306,8 +309,10 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             [ "$OUTCOME" = pass ] || SUBJECT="$SUBJECT (run outcome: ${OUTCOME:-none})"
         elif jq -e 'index("pr:merged")' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="PR merged: $LABEL, PR #${PR_URL##*/}"
+            [ -n "$(mget gc.build.pr_auto_merged_at)" ] && SUBJECT="$SUBJECT (merged automatically)"
         elif jq -e 'index("pr:closed")' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="PR closed without merging: $LABEL, PR #${PR_URL##*/}"
+            [ -n "$(mget gc.build.pr_replaced_by)" ] && SUBJECT="$SUBJECT (replaced by #$(mget gc.build.pr_replaced_by), which fixes its failed check)"
         elif jq -e 'any(startswith("checks:failed:"))' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="Check failed: $LABEL, PR #${PR_URL##*/} (${CHECKS#failed: })"
         elif jq -e 'any(startswith("checks:passed:"))' <<<"$NEW_KEYS" >/dev/null; then
@@ -341,6 +346,7 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             echo "Run:          $ID (${FORMULA:-unknown formula}), status $STATUS${OUTCOME:+, outcome $OUTCOME}"
             echo "Source bead:  ${SOURCE:-unknown}${SOURCE_TITLE:+ - $SOURCE_TITLE}"
             echo "Rig:          ${RIG:-city}"
+            echo "Settings:     ${SETTINGS_LINE:-cannot read the city settings}"
             echo "New:          $(jq -r 'join(", ")' <<<"$NEW_KEYS")"
             review_line "Plan review" "$PLAN" plan
             review_line "Code review" "$CODE" code

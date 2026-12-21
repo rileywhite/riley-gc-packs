@@ -1,0 +1,12 @@
+description = "Investigates a failed GitHub check on a build's pull request and files a bug to fix it"
+
+# City-only, like the pr-steward: one investigator serves every rig. The
+# pr-readiness order sends it each investigation with `gc sling --no-formula`.
+scope = "city"
+work_dir = ".gc/agents/{{.AgentBase}}"
+wake_mode = "fresh"
+nudge = "Check your hook for failed-check investigations."
+idle_timeout = "30m"
+
+min_active_sessions = 0
+max_active_sessions = 1

@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.27.0"
+   version = "0.28.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.27.0"
+   version = "0.28.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.27.0"
+   version = "0.28.0"
    ```
 
 2. Run `gc import install`.
@@ -147,6 +147,7 @@ removed in 0.10.0. If a city patch still uses one, rename it to `principal`,
 | design-author | gc | rig | principal | high |
 | mayor | house | city | engineer | high |
 | pr-steward | house | city | operator | medium |
+| check-investigator | house | city | operator | medium |
 | task-decomposer | gc | rig | engineer | high |
 | design-implementation-reviewer | gc | rig | engineer | high |
 | design-test-risk-reviewer | gc | rig | engineer | high |
@@ -519,11 +520,77 @@ it go `gc.build.pr_checks_head`, the commit checked, and
 `gc.build.pr_checks_at`. It records again when a push changes the head or the
 result changes. A pull request with no checks records nothing.
 
+A result the order stopped (see "When a check fails") is recorded as
+`stopped: ...`, and has no notice of its own.
+
 The workflow notice reports the outcome. Later notices follow when a held
 pull request goes ready (`PR marked ready:`), when its checks pass
 (`Checks passed:`) or fail (`Check failed:`), and when it merges
-(`PR merged:`) or closes (`PR closed without merging:`). The mayor does not
-mark pull requests ready itself.
+(`PR merged:`, with `(merged automatically)` for an auto-merge) or closes
+(`PR closed without merging:`). The order itself mails `Checks paused:`,
+`Check fix ready to launch:`, `Check fix waiting:` and `Auto-merge failed:`.
+The mayor does not mark pull requests ready itself.
+
+### City settings
+
+Three settings change what the orders and the mayor do. They live in the city
+store's key-value table (`gc bd kv`, keys `house.setting.<name>`), so they
+outlast sessions and handoffs, and Dolt keeps every change with who made it
+and why. All three are off until someone turns them on.
+
+| Setting | When it is on |
+|---|---|
+| `auto-merge` | The order squash-merges a finished build's ready pull request once its required checks pass, no check has failed, its review approved it and GitHub says it merges cleanly. It merges only the head it checked (`--match-head-commit`), and records `gc.build.pr_auto_merged_at` |
+| `hold-new-work` | The mayor launches no new builds; running builds go on. Failed-check investigations wait to be dispatched |
+| `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing |
+
+Show or change them from the city root:
+
+```bash
+<house pack>/assets/scripts/city-settings.py show
+<house pack>/assets/scripts/city-settings.py set auto-merge on --reason "<why>"
+```
+
+The mayor changes a setting only when you tell it to, shows all three
+prominently in every status it gives you, and carries them in its handoff
+notes. Every workflow notice has a `Settings:` line, and `--status` prints
+them first.
+
+"Required checks" are the ones your branch protection or rulesets require,
+as `gh pr checks --required` reports them. A repository with none is never
+merged automatically.
+
+### When a check fails
+
+**GitHub Actions is out of minutes.** GitHub fails a job it will not start
+for billing, with an annotation about payments or a spending limit. When the
+order sees one, it turns `checks-paused` on, cancels the repository's queued
+and running workflow runs, and mails the mayor. Only a person turns the pause
+off, because no agent can see the account's billing. The order then re-runs
+the failed jobs it stopped (`gh run rerun --failed`), and marks ready the
+drafts it held. Workflows that run on other events, such as pushes to the
+default branch, are not paused.
+
+**Any other failure,** flaky ones included:
+
+1. The order opens an investigation (a city bead labelled
+   `check-investigation`), turns the pull request back into a draft, and
+   sends the investigation to the `check-investigator` agent with
+   `gc sling --no-formula`. While `hold-new-work` is on, investigations
+   wait.
+2. The investigator reads the failed jobs' logs, and files a bug in the rig
+   (labelled `check-fix`) with the cause and how to verify a fix. It never
+   re-runs a check or changes code. If the failure turns out to be billing
+   after all, it reports that instead, and the order pauses checks.
+3. The order checks out the pull request's branch in `worktrees/<bug>`. A
+   build of the bug reuses that worktree, so it works on the pull request.
+   If an old build's worktree still holds the branch, the order waits and
+   tells the mayor. When the worktree is ready, it mails the mayor
+   `Check fix ready to launch:`.
+4. The mayor launches the bug like any other work. The fix build either
+   updates the pull request, or opens a new one; the order then closes the
+   old one with a link to the new one. Either way, the order marks the
+   result ready once the fix's review approves it, and the checks run again.
 
 ### Requirements and settings
 
@@ -538,6 +605,7 @@ Optional environment variables:
 | `PR_READINESS_LOOKBACK_DAYS` | `14` | finished builds to consider |
 | `PR_READINESS_FOREIGN_HOLD_MIN` | `30` | longest wait behind an auto-merging foreign pull request |
 | `PR_READINESS_NOTICE_TO` | the session whose template ends in `mayor` | who the steward and the order mail |
+| `PR_READINESS_INVESTIGATOR` | `house.check-investigator` | the agent that investigates failed checks |
 
 To preview a run from the city root:
 
@@ -559,6 +627,9 @@ enabled = false
 name = "pr-steward"
 enabled = false
 ```
+
+Turning `pr-readiness` off also stops auto-merge, the billing pause and the
+failed-check investigations.
 
 ## Deleting the steps of finished builds
 
