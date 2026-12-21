@@ -31,16 +31,19 @@ things.
 
 Once a finished build's pull request is ready, it also reads the pull
 request's GitHub checks and records the result on the build's root, in
-gc.build.pr_checks: "passed" when every check passed, or "failed: <names>" at
+gc.build.pr_checks: "passed" when every check finished without failing and
+at least one succeeded, or "failed: <names>" at
 the first failure (with gc.build.pr_checks_head, the commit, and
 gc.build.pr_checks_at). It records again only when a push changes the head or
 the result changes. The notify order mails each new result once.
 
 City settings (see city-settings.py) change what it does:
   auto-merge on     a finished build's ready pull request is squash-merged
-                    once its required checks pass, no check has failed, its
-                    review approved it and it merges cleanly; only the head
-                    that was checked is merged (gc.build.pr_auto_merged_at)
+                    once GitHub's merge state is CLEAN, a required check has
+                    passed (a skip is not a pass), no check has failed and
+                    its review approved it; only the head that was checked
+                    is merged (gc.build.pr_auto_merged_at). A refused merge
+                    is retried, up to 3 times per head
   checks-paused on  no pull request is marked ready, re-run or merged. The
                     order turns it on when a check failed because GitHub
                     Actions is out of minutes, cancels the repository's
@@ -154,6 +157,7 @@ SETTINGS_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "city
 BILLING_RE = re.compile(r"spending limit|account payments have failed|billing (&|and) plans", re.I)
 SETTINGS = {"auto-merge": False, "hold-new-work": True, "checks-paused": True}
 RERUN_GRACE_SECS = 600
+MERGE_ATTEMPTS = 3
 
 NOW = int(time.time())
 FAILED = False
@@ -317,7 +321,7 @@ def default_branch(state, repo):
 def open_prs(repo, base):
     data, err = gh_json(["pr", "list", "-R", repo, "--state", "open", "--base", base, "--limit", "200",
                          "--json", "number,isDraft,headRefName,headRefOid,url,autoMergeRequest,"
-                                   "isCrossRepository,title,statusCheckRollup,mergeable"])
+                                   "isCrossRepository,title,statusCheckRollup,mergeable,mergeStateStatus"])
     if data is None:
         warn(f"{repo}: cannot list pull requests: {err}")
         return None
@@ -553,7 +557,7 @@ PASSED_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 def checks_result(pr):
     """passed, failed: <names>, or None while checks run or when there are
     none. One failed check is enough to report; a pass needs every check."""
-    failed, pending, total = [], False, 0
+    failed, pending, total, succeeded = [], False, 0, False
     for c in pr.get("statusCheckRollup") or []:
         total += 1
         if c.get("__typename") == "StatusContext":
@@ -562,6 +566,8 @@ def checks_result(pr):
                 failed.append(name)
             elif state != "SUCCESS":
                 pending = True
+            else:
+                succeeded = True
             continue
         name = c.get("name") or c.get("workflowName") or "check"
         if (c.get("status") or "").upper() != "COMPLETED":
@@ -570,9 +576,14 @@ def checks_result(pr):
             failed.append(name)
         elif (c.get("conclusion") or "").upper() not in PASSED_CONCLUSIONS:
             pending = True
+        elif (c.get("conclusion") or "").upper() == "SUCCESS":
+            succeeded = True
     if failed:
         return "failed: " + ", ".join(sorted(set(failed)))
-    if total and not pending:
+    # Skipped and neutral checks alone are not a pass: right after a draft
+    # is marked ready, the rollup can still hold only the checks skipped on
+    # the draft, before the new runs create their jobs.
+    if total and not pending and succeeded:
         return "passed"
     return None
 
@@ -809,10 +820,17 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     def auto_merge(num, root):
         pr, e = prs[num], entry(num)
         key, head = pr_key(repo, num), pr["headRefOid"]
-        if not SETTINGS["auto-merge"] or SETTINGS["checks-paused"] or e.get("merge_tried") == head:
+        if not SETTINGS["auto-merge"] or SETTINGS["checks-paused"]:
             return
-        if (pr.get("mergeable") or "") != "MERGEABLE":
-            e["status"] = f"ready: auto-merge waits (GitHub says {pr.get('mergeable') or 'unknown'})"
+        failed = e.get("merge_failed") or {}
+        if failed.get("head") == head and failed.get("count", 0) >= MERGE_ATTEMPTS:
+            return
+        # GitHub's own verdict comes first: BLOCKED while a required check is
+        # pending or missing, even when an older run of it was skipped (as
+        # it is on a draft), BEHIND, DIRTY, UNSTABLE and so on.
+        state = pr.get("mergeStateStatus") or "UNKNOWN"
+        if state not in ("CLEAN", "HAS_HOOKS"):
+            e["status"] = f"ready: auto-merge waits (GitHub says {state})"
             return
         if review_verdict(rig, root) != "approved":
             return
@@ -824,18 +842,34 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         states = [l.split("\t")[1].strip().lower() for l in out.splitlines() if l.count("\t") >= 1]
         if not states or any(s in ("fail", "cancel") for s in states):
             return
-        if any(s not in ("pass", "skipping") for s in states):
+        # A skipped check is not a pass: a required check skipped on the
+        # draft can still be listed before its run after "ready" starts.
+        if any(s not in ("pass", "skipping") for s in states) or "pass" not in states:
             e["status"] = "ready: auto-merge waits for its required checks"
             return
-        e["merge_tried"] = head
-        ok, _ = act(f"auto-merge {key}", ["gh", "pr", "merge", str(num), "-R", repo, "--squash",
-                                          "--match-head-commit", head])
+        cmd = ["gh", "pr", "merge", str(num), "-R", repo, "--squash", "--match-head-commit", head]
+        if DRY:
+            ok = act(f"auto-merge {key}", cmd)[0]
+        else:
+            rc, out, err = run(cmd)
+            ok = rc == 0
+            if not ok:
+                log(f"{key}: GitHub refused the merge: {((err or out).strip().splitlines() or [''])[-1]}")
         if not ok:
-            mail_mayor(f"Auto-merge failed: {key}",
-                       f"Auto-merge is on, and {pr['url']} passed its required checks, but `gh pr merge` "
-                       f"failed (see the pr-readiness order's log). The order does not retry this head. "
-                       f"Tell the user.", f"auto-merge-failed:{key}:{head}")
+            # GitHub can refuse for reasons that clear on their own, such as
+            # a check it still expects. Try again next run, a few times.
+            count = (failed.get("count", 0) if failed.get("head") == head else 0) + 1
+            e["merge_failed"] = {"head": head, "count": count}
+            e["status"] = f"ready: auto-merge refused {count} time(s)"
+            if count >= MERGE_ATTEMPTS:
+                warn(f"{key}: auto-merge refused {count} times; giving up on head {head[:12]}")
+                mail_mayor(f"Auto-merge failed: {key}",
+                           f"Auto-merge is on, and {pr['url']} passed its required checks, but `gh pr merge` "
+                           f"was refused {count} times on head {head[:12]} (see the pr-readiness order's log). "
+                           f"The order stops trying this head; a new push starts over. Tell the user.",
+                           f"auto-merge-failed:{key}:{head}")
             return
+        e.pop("merge_failed", None)
         record_on_root(root, {"gc.build.pr_auto_merged_at": iso(NOW)},
                        f"PR #{num} squash-merged by the pr-readiness order: auto-merge is on and its "
                        f"required checks passed on {head[:12]}.")
