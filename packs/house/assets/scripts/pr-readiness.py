@@ -39,14 +39,15 @@ gc.build.pr_checks_at). It records again only when a push changes the head or
 the result changes. The notify order mails each new result once.
 
 City settings (see city-settings.py) change what it does:
-  auto-merge on     a finished build's ready pull request is merged once
-                    GitHub's merge state is CLEAN, a required check has
-                    passed (a skip is not a pass), no check has failed and
-                    its review approved it. Where the default branch has a
-                    merge queue, the order adds the pull request to the
-                    queue, once per head (gc.build.pr_queued_at), and GitHub
-                    merges it when the queue's checks pass. Otherwise the
-                    order squash-merges it. Either way only the head that
+  auto-merge on     a finished build's ready pull request is merged once a
+                    required check has passed (a skip is not a pass), no
+                    check has failed and its review approved it. Where the
+                    default branch has a merge queue, the pull request must
+                    have no conflicts (GitHub reports every such pull
+                    request BLOCKED), and the order adds it to the queue,
+                    once per head (gc.build.pr_queued_at); GitHub merges it
+                    when the queue's checks pass. Otherwise GitHub's merge
+                    state must be CLEAN, and the order squash-merges it. Either way only the head that
                     was checked is merged, and gc.build.pr_auto_merged_at is
                     recorded when it merges. A refused merge or queue entry
                     is retried, up to 3 times per head
@@ -988,18 +989,37 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     def auto_merge(num, root):
         pr, e = prs[num], entry(num)
         key, head = pr_key(repo, num), pr["headRefOid"]
+        info = queue_info(repo, num)
+        if info and info["in_queue"]:
+            # Someone else added it, with auto-merge on or off: follow it
+            # like our own, so a failure in the queue is handled.
+            e["queue"] = {"head": head, "at": NOW, "by": "someone else"}
+            e["status"] = queued_status(info, "someone else added it")
+            return
         if not SETTINGS["auto-merge"] or SETTINGS["checks-paused"]:
             return
         failed = e.get("merge_failed") or {}
         if failed.get("head") == head and failed.get("count", 0) >= MERGE_ATTEMPTS:
             return
-        # GitHub's own verdict comes first: BLOCKED while a required check is
-        # pending or missing, even when an older run of it was skipped (as
-        # it is on a draft), BEHIND, DIRTY, UNSTABLE and so on.
-        state = pr.get("mergeStateStatus") or "UNKNOWN"
-        if state not in ("CLEAN", "HAS_HOOKS"):
-            e["status"] = f"ready: auto-merge waits (GitHub says {state})"
+        if info is None:
+            e["status"] = "ready: auto-merge waits (cannot read the merge queue)"
             return
+        if info["enabled"]:
+            # A branch that requires a merge queue reports every pull
+            # request BLOCKED, because it cannot be merged directly. Only
+            # conflicts count; the required checks are read below.
+            if (pr.get("mergeable") or "UNKNOWN") != "MERGEABLE":
+                e["status"] = f"ready: auto-merge waits (GitHub says mergeable {pr.get('mergeable') or 'UNKNOWN'})"
+                return
+        else:
+            # GitHub's own verdict comes first: BLOCKED while a required
+            # check is pending or missing, even when an older run of it was
+            # skipped (as it is on a draft), BEHIND, DIRTY, UNSTABLE and so
+            # on.
+            state = pr.get("mergeStateStatus") or "UNKNOWN"
+            if state not in ("CLEAN", "HAS_HOOKS"):
+                e["status"] = f"ready: auto-merge waits (GitHub says {state})"
+                return
         if review_verdict(rig, root) != "approved":
             return
         required = required_checks(repo, num)
@@ -1010,15 +1030,6 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             return
         if required != "pass":
             e["status"] = "ready: auto-merge waits for its required checks"
-            return
-        info = queue_info(repo, num)
-        if info is None:
-            e["status"] = "ready: auto-merge waits (cannot read the merge queue)"
-            return
-        if info["in_queue"]:
-            # Someone else added it; follow it like our own.
-            e["queue"] = {"head": head, "at": NOW, "by": "someone else"}
-            e["status"] = queued_status(info, "someone else added it")
             return
         if info["enabled"]:
             what = "add it to the merge queue"
