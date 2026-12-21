@@ -29,6 +29,13 @@ things.
    bead in the city store with the `pr-readiness` label. The `pr-steward`
    order wakes the steward while a case is open.
 
+Once a finished build's pull request is ready, it also reads the pull
+request's GitHub checks and records the result on the build's root, in
+gc.build.pr_checks: "passed" when every check passed, or "failed: <names>" at
+the first failure (with gc.build.pr_checks_head, the commit, and
+gc.build.pr_checks_at). It records again only when a push changes the head or
+the result changes. The notify order mails each new result once.
+
 For each finished build it records the outcome on the build's workflow root,
 in `gc.build.pr_readiness` (with `gc.build.pr_readiness_pr`, the pull
 request, and `gc.build.pr_readiness_at`). The notify-mayor-on-workflow-result
@@ -265,7 +272,7 @@ def default_branch(state, repo):
 def open_prs(repo, base):
     data, err = gh_json(["pr", "list", "-R", repo, "--state", "open", "--base", base, "--limit", "200",
                          "--json", "number,isDraft,headRefName,headRefOid,url,autoMergeRequest,"
-                                   "isCrossRepository,title"])
+                                   "isCrossRepository,title,statusCheckRollup"])
     if data is None:
         warn(f"{repo}: cannot list pull requests: {err}")
         return None
@@ -489,6 +496,56 @@ def iso(ts):
 
 # ── the order ───────────────────────────────────────────────────────────
 
+FAILED_CONCLUSIONS = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE",
+                      "STALE", "ERROR"}
+PASSED_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+
+
+def checks_result(pr):
+    """passed, failed: <names>, or None while checks run or when there are
+    none. One failed check is enough to report; a pass needs every check."""
+    failed, pending, total = [], False, 0
+    for c in pr.get("statusCheckRollup") or []:
+        total += 1
+        if c.get("__typename") == "StatusContext":
+            name, state = c.get("context") or "status", (c.get("state") or "").upper()
+            if state in ("FAILURE", "ERROR"):
+                failed.append(name)
+            elif state != "SUCCESS":
+                pending = True
+            continue
+        name = c.get("name") or c.get("workflowName") or "check"
+        if (c.get("status") or "").upper() != "COMPLETED":
+            pending = True
+        elif (c.get("conclusion") or "").upper() in FAILED_CONCLUSIONS:
+            failed.append(name)
+        elif (c.get("conclusion") or "").upper() not in PASSED_CONCLUSIONS:
+            pending = True
+    if failed:
+        return "failed: " + ", ".join(sorted(set(failed)))
+    if total and not pending:
+        return "passed"
+    return None
+
+
+def record_checks(rig, root, pr):
+    """Record a ready pull request's check result on its build's root, once
+    per head commit and result, for the notify order to mail."""
+    result = checks_result(pr)
+    if result is None:
+        return
+    m = meta(root)
+    head = pr.get("headRefOid") or ""
+    if m.get("gc.build.pr_checks") == result and m.get("gc.build.pr_checks_head") == head:
+        return
+    act(f"record checks on {root['id']}",
+        bd(rig, "update", root["id"], "--set-metadata", f"gc.build.pr_checks={result}",
+           "--set-metadata", f"gc.build.pr_checks_head={head}",
+           "--set-metadata", f"gc.build.pr_checks_at={iso(NOW)}"), cwd=CITY)
+    root.setdefault("metadata", {}).update({"gc.build.pr_checks": result, "gc.build.pr_checks_head": head})
+    log(f"{pr['url']}: checks {result}")
+
+
 def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     repo = github_repo(rig_path)
     if not repo:
@@ -580,6 +637,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             if running else ("draft, build finished" if prs[num]["isDraft"] else "ready")
         if not running and not prs[num]["isDraft"]:
             outcome(num, "ready")
+            record_checks(rig, root, prs[num])
 
     # 1. Early-ready pull requests of running builds go back to draft.
     for num, root in sorted(ours.items()):
