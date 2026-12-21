@@ -31,8 +31,9 @@ things.
 
 Once a finished build's pull request is ready, it also reads the pull
 request's GitHub checks and records the result on the build's root, in
-gc.build.pr_checks: "passed" when every check finished without failing and
-at least one succeeded, or "failed: <names>" at
+gc.build.pr_checks: "passed" when every check finished without failing, at
+least one succeeded, and GitHub's required checks passed (where the
+repository requires any; a skip is not a pass), or "failed: <names>" at
 the first failure (with gc.build.pr_checks_head, the commit, and
 gc.build.pr_checks_at). It records again only when a push changes the head or
 the result changes. The notify order mails each new result once.
@@ -661,7 +662,10 @@ def stale_failures(pr):
     outage that the pause covered, not a new one."""
     if not UNPAUSED_AT:
         return []
-    return [c for c in failed_check_runs(pr) if (c.get("completedAt") or "") < UNPAUSED_AT]
+    # A check with no completion time (GitHub writes 0001-01-01 for none)
+    # is never counted as old.
+    return [c for c in failed_check_runs(pr)
+            if (c.get("completedAt") or "") > "1970" and c["completedAt"] < UNPAUSED_AT]
 
 
 def billing_stop(repo, pr, e):
@@ -835,6 +839,27 @@ def rerun_cancelled(state):
             act(f"re-run run {rid} in {repo}, cancelled by the pause", ["gh", "run", "rerun", rid, "-R", repo])
 
 
+def required_checks(repo, num):
+    """GitHub's verdict on a pull request's required checks: "none" when the
+    repository requires none, "pass" when none failed, none is pending and
+    at least one passed (a skip is not a pass), "fail" when one failed or
+    was cancelled, else "wait"."""
+    rc, out, err = run(["gh", "pr", "checks", str(num), "-R", repo, "--required"])
+    text = out + err
+    if "no required checks" in text or "no checks reported" in text:
+        return "none"
+    states = [l.split("\t")[1].strip().lower() for l in out.splitlines() if l.count("\t") >= 1]
+    if not states:
+        return "wait"
+    if any(st in ("fail", "cancel") for st in states):
+        return "fail"
+    # A required check skipped on the draft can still be listed before its
+    # run after "ready" starts, so a skip alone is not a pass.
+    if any(st not in ("pass", "skipping") for st in states) or "pass" not in states:
+        return "wait"
+    return "pass"
+
+
 def queued_status(info, note=""):
     pos = f"position {info['position']}" if info.get("position") else "in the queue"
     st = (info.get("entry_state") or "").lower().replace("_", " ")
@@ -977,17 +1002,13 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             return
         if review_verdict(rig, root) != "approved":
             return
-        rc, out, err = run(["gh", "pr", "checks", str(num), "-R", repo, "--required"])
-        text = out + err
-        if "no required checks" in text or "no checks reported" in text:
+        required = required_checks(repo, num)
+        if required == "none":
             e["status"] = "ready: no required checks, so it is not merged automatically"
             return
-        states = [l.split("\t")[1].strip().lower() for l in out.splitlines() if l.count("\t") >= 1]
-        if not states or any(s in ("fail", "cancel") for s in states):
+        if required == "fail":
             return
-        # A skipped check is not a pass: a required check skipped on the
-        # draft can still be listed before its run after "ready" starts.
-        if any(s not in ("pass", "skipping") for s in states) or "pass" not in states:
+        if required != "pass":
             e["status"] = "ready: auto-merge waits for its required checks"
             return
         info = queue_info(repo, num)
@@ -1197,7 +1218,17 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             record_checks(rig, root, pr, result)
             open_investigation(num, root, result[len("failed: "):])
             return
-        record_checks(rig, root, pr)
+        m = meta(root)
+        recorded = m.get("gc.build.pr_checks") == "passed" and m.get("gc.build.pr_checks_head") == head
+        if result == "passed" and not recorded and required_checks(repo, num) not in ("pass", "none"):
+            # The rollup can look finished in the moment after "ready",
+            # before the new runs list their jobs: a draft-era skip, plus a
+            # success from a job that is not required. Wait for GitHub's
+            # required checks to pass.
+            e["status"] = "ready: checks running"
+            result = None
+        if result:
+            record_checks(rig, root, pr, result)
         if follow_queue(num, root):
             return
         auto_merge(num, root)
