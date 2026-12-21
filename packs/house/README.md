@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.28.0"
+   version = "0.28.1"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.28.0"
+   version = "0.28.1"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.28.0"
+   version = "0.28.1"
    ```
 
 2. Run `gc import install`.
@@ -514,8 +514,10 @@ the open list, it records `merged` (with `gc.build.pr_merged_at`) or
 
 Once a finished build's pull request is ready, the order also reads its
 GitHub checks, from the same `gh pr list` call it already makes. It records
-the result in `gc.build.pr_checks`: `passed` when every check passed (skipped
-and neutral count as passed), or `failed: <names>` as soon as one fails. With
+the result in `gc.build.pr_checks`: `passed` when every check finished
+without failing and at least one succeeded (skipped and neutral ones alone
+are not a pass: a draft's skipped checks can linger just after it goes
+ready), or `failed: <names>` as soon as one fails. With
 it go `gc.build.pr_checks_head`, the commit checked, and
 `gc.build.pr_checks_at`. It records again when a push changes the head or the
 result changes. A pull request with no checks records nothing.
@@ -540,7 +542,7 @@ and why. All three are off until someone turns them on.
 
 | Setting | When it is on |
 |---|---|
-| `auto-merge` | The order squash-merges a finished build's ready pull request once its required checks pass, no check has failed, its review approved it and GitHub says it merges cleanly. It merges only the head it checked (`--match-head-commit`), and records `gc.build.pr_auto_merged_at` |
+| `auto-merge` | The order squash-merges a finished build's ready pull request once GitHub says it can merge (`mergeStateStatus` `CLEAN`), at least one required check passed, no check has failed and its review approved it. It merges only the head it checked (`--match-head-commit`), and records `gc.build.pr_auto_merged_at`. A skipped required check is not a pass. If GitHub refuses the merge, the order tries again on its next runs, and mails the mayor after 3 refusals |
 | `hold-new-work` | The mayor launches no new builds; running builds go on. Failed-check investigations wait to be dispatched |
 | `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing |
 
