@@ -24,7 +24,7 @@
 
 [pack]
 name = "house"
-version = "0.27.0"
+version = "0.28.0"
 schema = 2
 description = "House style for a Gas City: provider-agnostic capability tiers and a mayor."
 
@@ -375,6 +375,15 @@ option_defaults = { model = "engineer", effort = "high" }
 # so an operator at medium effort is enough. Only unclear cases reach it.
 [[patches.agent]]
 name = "pr-steward"
+option_defaults = { model = "operator", effort = "medium" }
+
+# Investigates a failed check and files a bug to fix it. Triage, not the
+# fix: the fix goes through a full build, whose planner and reviewers look at
+# the cause again. Its input is bounded (one failure, its logs), and it runs
+# only when a check fails, so an operator at medium effort is enough, the
+# same as issue-triager. Raise it to engineer if its bugs come out thin.
+[[patches.agent]]
+name = "check-investigator"
 option_defaults = { model = "operator", effort = "medium" }
 
 # Scoped to the city for the same reason the mayor agent is: without it the

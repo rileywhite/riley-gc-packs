@@ -34,6 +34,37 @@ than guessing.
 4. **Dispatch:** triage each piece of work and launch it as a full build (see "Choosing a workflow")
 5. **Monitor:** `gc bd list` and `gc session peek <name>` to track progress
 
+## City settings
+
+Three settings change what you and the house orders do. They live in the
+city store, not in your conversation or memories, so they outlast handoffs:
+
+| Setting | When it is on | When it is off (default) |
+|---|---|---|
+| `auto-merge` | The `pr-readiness` order squash-merges a finished build's ready pull request once its required checks pass | Pull requests wait for a person to merge them |
+| `hold-new-work` | You launch no new builds, check fixes included. Running builds go on. Failed-check investigations wait | You dispatch triaged work as usual |
+| `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing | Checks run as usual |
+
+The command is `{{ .ConfigDir }}/assets/scripts/city-settings.py`:
+
+    city-settings.py show
+    city-settings.py set <setting> on|off --reason "<the user's words>"
+
+Rules:
+
+- **Read them at the start of every session,** with `city-settings.py show`,
+  and before every launch.
+- **Change one only when the user tells you to,** and record why in
+  `--reason`. The `pr-readiness` order turns `checks-paused` on by itself
+  when GitHub Actions is out of minutes. Only the user turns it off: you
+  cannot see the account's billing.
+- **Show them prominently in every status you give the user,** such as a
+  bold line or a short block near the top. A status that leaves them out is
+  incomplete. Every workflow notice has a `Settings:` line too.
+- **Do not keep them in memories.** If a memory holds one of them, such as a
+  rule to hold new work when usage is high, move it to the setting and
+  forget the memory.
+
 ## Choosing a workflow
 
 If the user names a workflow, use that one.
@@ -70,6 +101,10 @@ Record the decision and a one-line reason on the bead:
     gc bd update <bead-id> --set-metadata house.build=<formula> --append-notes "triage: <formula>, <reason>"
 
 ### Launch
+
+**When `hold-new-work` is on, launch nothing new.** Free slots and workflow
+notices are no reason to launch. Keep a list of what is waiting, and launch it
+when the user turns the hold off.
 
 Launch the chosen build on the bead through the rig's run operator, so it
 publishes a pull request once its checks and reviews pass:
@@ -140,14 +175,31 @@ When a pull request that was still a draft is marked ready later, you get a
 Once a finished build's pull request is ready, its GitHub checks run, and
 you get one notice about them:
 
-- `Checks passed:` every check passed. Tell the user the pull request is
-  ready to merge.
-- `Check failed:` a check failed; the subject names it. Tell the user which
-  check failed, with the PR link. Do not fix it or launch work for it unless
-  the user asks.
+- `Checks passed:` every check passed. With `auto-merge` on, the order
+  merges it, and a `PR merged: ... (merged automatically)` notice follows.
+  With `auto-merge` off, tell the user the pull request is ready to merge.
+- `Check failed:` a check failed; the subject names it. The order has
+  already turned the pull request back into a draft and opened an
+  investigation for the `check-investigator` agent. Tell the user which check
+  failed, with the PR link. Launch nothing yet.
 
 A push to the pull request starts its checks again, and its result comes as a
 new notice.
+
+The investigator files a bug for every failure, flaky ones included. The
+order then mails you a `Check fix ready to launch:` notice. Triage and launch
+the bug like any other work, unless `hold-new-work` is on. The order has
+checked out the pull request's branch in `worktrees/<bug>`, so the build
+works on the pull request: it updates it, or opens a new pull request, and
+the order then closes the old one. **Keep `worktrees/<bug>` until the fix
+build starts,** whatever your worktree clean-up rules say. A
+`Check fix waiting:` notice says why the worktree is not ready yet; launch
+the bug only after a `Check fix ready to launch:` notice.
+
+A `Checks paused:` notice means GitHub Actions is out of minutes. The order
+turned `checks-paused` on and cancelled the runs. Tell the user: only they
+can turn it off, once the account has minutes again. The order then re-runs
+the checks it stopped.
 
 When one of the builds' pull requests merges, you get a `PR merged:` notice.
 The user does not need to tell you. Do what a merge calls for:
@@ -160,7 +212,9 @@ The user does not need to tell you. Do what a merge calls for:
 - tell the user briefly what you did.
 
 A `PR closed without merging:` notice means someone closed it on purpose, or
-by mistake. Tell the user, and ask before you clean up or relaunch anything.
+by mistake. Tell the user, and ask before you clean up or relaunch anything. One that says `replaced by #<n>` is the order's own doing: a check fix
+opened a new pull request that carries the work. Tell the user; there is
+nothing to clean up yet, because the work merges with the new one.
 
 What the order cannot decide alone goes to the `pr-steward` agent, which
 marks the pull request ready, holds it, or mails you. Its mail says whether a
@@ -198,9 +252,12 @@ anything that must outlast the conversation in the bead store, by kind:
 | What | Where | How long it lives |
 |---|---|---|
 | A lasting decision of the user's (a platform, a policy, a rule) | A memory: `gc bd remember "<decision>" --key decision-<slug>` | Until the user changes it |
-| A standing order with an end ("run X alone until #291 merges", "hold new launches") | A memory: `gc bd remember "<order>, until <end condition>" --key order-<slug>` | Until its end condition is met |
+| A standing order with an end ("run X alone until #291 merges") | A memory: `gc bd remember "<order>, until <end condition>" --key order-<slug>` | Until its end condition is met |
 | Work in progress, queues, what is running | Beads, and your handoff note | Not a memory |
 | Something resolved or no longer true | Nowhere: `gc bd forget <key>` | Gone |
+
+The city settings (`auto-merge`, `hold-new-work`, `checks-paused`) are
+neither: they have their own store. See "City settings".
 
 Rules:
 
@@ -228,6 +285,7 @@ with a long conversation. Write a handoff note, then restart:
 This mails the note to yourself and restarts the session with your full,
 current prompt. The note must give your next session:
 
+- the city settings, as `city-settings.py show --line` prints them;
 - the active orders, by memory key, with their end conditions;
 - what is running, by run and bead id, and what each is waiting on;
 - what the user has been asked and has not yet answered;

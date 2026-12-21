@@ -15,6 +15,16 @@
 #   - anything unclear becomes a case for the pr-steward agent (see
 #     pr-steward.toml).
 #
+# Once a finished build's pull request is ready, it watches its checks:
+#   - with the auto-merge setting on, it squash-merges the pull request when
+#     its required checks pass;
+#   - a check that GitHub would not run for billing turns the checks-paused
+#     setting on and cancels the repository's runs;
+#   - any other failure goes to the check-investigator agent, which files a
+#     bug; the order then checks out the pull request's branch in the bug's
+#     worktree so a build of the bug fixes the pull request.
+# See city-settings.py for the settings.
+#
 # Only pull requests linked to this city's builds are ever changed. Foreign
 # pull requests never block ours, except for a short hold behind one that is
 # about to auto-merge.
