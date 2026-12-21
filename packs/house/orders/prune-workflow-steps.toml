@@ -1,0 +1,23 @@
+# prune-workflow-steps deletes the step beads of workflow runs that finished
+# more than 15 days ago.
+#
+# Build formulas keep their steps as ordinary beads, so Gas City can retry,
+# observe and resume each one. The core reaper deletes only short-lived beads
+# (wisps), so nothing deletes these steps, and every build leaves dozens of
+# them and hundreds of dependency links behind. A rig that builds every day
+# gains tens of thousands of links a month.
+#
+# Only closed steps of closed runs go. The run's root, with its verdicts and
+# pull request, stays, and so does any step an open bead depends on or
+# mentions. The 15 days outlast the pr-readiness order's 14-day lookback, and
+# a root that changes (a pull request merging, for example) restarts the
+# count, because the notify order reads the steps then.
+#
+# Selection and deletion are mechanical, so it runs as exec with no agent. See
+# assets/scripts/prune-workflow-steps.py.
+[order]
+description = "Delete the step beads of workflow runs that finished more than 15 days ago"
+trigger = "cooldown"
+interval = "6h"
+timeout = "30m"
+exec = "$PACK_DIR/assets/scripts/prune-workflow-steps.py"
