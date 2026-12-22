@@ -196,6 +196,11 @@ if a[:2] == ["pr", "close"]:
 if a[:2] == ["run", "list"] and arg("--event") == "merge_group":
     fields({"databaseId", "headBranch", "status", "conclusion", "createdAt", "url", "workflowName"})
     reply(w.get("queue_runs", []))
+if a[:2] == ["run", "list"] and arg("--branch"):
+    f = fields({"databaseId", "status", "conclusion", "createdAt", "event", "headSha", "url", "workflowDatabaseId", "workflowName"})
+    if arg("--branch") != "main":
+        refuse("only main has runs")
+    reply([{k: r[k] for k in f} for r in w.get("branch_runs", [])][:int(arg("--limit") or 20)])
 if a[:2] == ["run", "list"]:
     fields({"databaseId"})
     reply([{"databaseId": int(i)} for i, s in w["runs"].items() if s == arg("--status")])
@@ -210,6 +215,8 @@ if a[:2] == ["run", "rerun"]:
         w["runs"][a[2]] = "queued"
     save()
     sys.exit(0)
+if a[:2] == ["run", "view"] and arg("--json") == "jobs":
+    reply({"jobs": w.get("run_jobs", {}).get(a[2], [])})
 if a[:2] == ["run", "view"]:
     fields({"event", "status", "conclusion"})
     s = w["runs"].get(a[2]) or sys.exit("run not found")

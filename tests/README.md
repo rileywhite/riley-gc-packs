@@ -1,8 +1,8 @@
 # Tests
 
-These scenarios run the house pack's `pr-readiness` and
-`notify-mayor-on-workflow-result` orders in a scratch city, and check what
-they do. Run them before you merge a change to behavior.
+These scenarios run the house pack's orders in a scratch city, and check what
+they do. They cover `pr-readiness`, `notify-mayor-on-workflow-result` and
+`notify-mayor-on-main-failure`. Run them before you merge a change to behavior.
 
 ## Run them
 
@@ -46,6 +46,7 @@ tests/run.py merge_queue shared_failure
 | `check_failure` | A failed check, its investigation, a fix that replaces the pull request, and a billing pause |
 | `fix_from_main` | A fix built from main, which must not close the pull request it fixes |
 | `fold_investigations` | Separate investigations of one failure, left by older releases |
+| `main_failure` | The mail about a workflow that starts failing on the default branch |
 | `merge_queue` | Joining a merge queue, and each way of leaving it |
 | `publish_step_pr` | A build that names its pull request only on its publish step |
 | `release_after_fix` | Pull requests that waited for a shared fix: rebase, new runs, earlier decisions |
@@ -55,7 +56,7 @@ tests/run.py merge_queue shared_failure
 
 ## Add or change a scenario
 
-Each file in [pr_readiness/](pr_readiness) is one scenario. It imports the
+Each file in [scenarios/](scenarios) is one scenario. It imports the
 helpers in [scenario.py](scenario.py), sets up GitHub and the city's records,
 calls `step()` to run the orders once, and checks the result with `equal()`
 and `check()`. It ends with `end()`.

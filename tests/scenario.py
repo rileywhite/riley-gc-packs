@@ -258,6 +258,12 @@ def mails():
     return [r["title"] for r in bd_json("sql", "SELECT title FROM wisps WHERE issue_type='message' ORDER BY created_at, id")]
 
 
+def mail_body(subject):
+    """The text of the latest mail with this subject."""
+    rows = bd_json("sql", "SELECT title, description FROM wisps WHERE issue_type='message' ORDER BY created_at, id")
+    return next((r["description"] for r in reversed(rows) if r["title"] == subject), "")
+
+
 def gh_log():
     try:
         with open(WORLD + ".log") as f:
@@ -281,13 +287,15 @@ class Step:
         return any(c.startswith(change) for c in self.changes)
 
 
-def step(label):
-    """Run the two orders once, as the controller would, and check that
-    neither fails and that no script used gh in a way bin/gh refuses."""
+PR_ORDERS = ("pr-readiness", "notify-mayor-on-workflow-result")
+
+
+def step(label, orders=PR_ORDERS):
+    """Run the orders once, as the controller would, and check that none fails
+    and that no script used gh in a way bin/gh refuses."""
     print(f"\n== {label}")
     mail, calls = len(mails()), len(gh_log())
-    runs = [run("gc", "order", "run", "pr-readiness"),
-            run("gc", "order", "run", "notify-mayor-on-workflow-result", "--var", "GC_WORKFLOW_NOTICE_TO=mayor")]
+    runs = [run("gc", "order", "run", o, "--var", "GC_WORKFLOW_NOTICE_TO=mayor") for o in orders]
     out = [l for r in runs for l in r.stdout.splitlines() if ("pr-readiness: " in l or "notify-mayor" in l) and "executed" not in l]
     # The city is never started, so gc finds no tmux sessions.
     err = [l for r in runs for l in r.stderr.splitlines() if l.strip() and "tmux" not in l and "orphaned runtimes" not in l]
@@ -308,7 +316,7 @@ def quiet(s, label):
 
 # ── reset ───────────────────────────────────────────────────────────────
 
-for name in ("pr-readiness-state.json", "notify-mayor-on-workflow-result-state.json"):
+for name in ("pr-readiness-state.json", "notify-mayor-on-workflow-result-state.json", "notify-mayor-on-main-failure-state.json"):
     try:
         os.remove(os.path.join(os.path.dirname(STATE), name))
     except FileNotFoundError:

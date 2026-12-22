@@ -238,6 +238,19 @@ person needs to decide:
 To see what the order last decided for each pull request, run
 `{{ .ConfigDir }}/assets/scripts/pr-readiness.py --status`.
 
+## Failures on the default branch
+
+A `Failed on main:` notice (with the default branch's name) means a push or
+scheduled GitHub Actions run failed there. You get one notice when a workflow
+starts failing, and no more until it has passed and fails again.
+
+- Read the failed job's log. File a bug with the cause and a link to the run,
+  unless an open bug already covers it, then triage it like any other work.
+- File one even if a later run passed: the failure is then likely flaky, and
+  nothing else reports it.
+- Tell the user at once if a deployment failed. Do not re-run one yourself:
+  it can change real infrastructure.
+
 ## Working with rig beads
 
 Use `gc bd` to run bead commands against any rig from the city root:
