@@ -12,8 +12,9 @@ The house pack holds what every city shares:
   checks once. The `house.pr-steward` agent settles the unclear cases.
 - **House rules:** instructions every agent gets, such as writing in plain
   language.
-- **Maintenance orders:** one tells the mayor when a run finishes, and one
-  keeps Dolt backups from growing.
+- **Notices and maintenance orders:** they tell the mayor when a run finishes
+  or a workflow starts failing on the default branch, delete old workflow
+  steps, and keep Dolt backups from growing.
 
 It imports no other pack. [`gc`](../gc), [`bd`](../bd) and
 [`compound-engineering`](../compound-engineering) each set their own agents'
@@ -26,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.30.3"
+   version = "0.31.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.30.3"
+   version = "0.31.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.30.3"
+   version = "0.31.0"
    ```
 
 2. Run `gc import install`.
@@ -711,6 +712,39 @@ enabled = false
 
 Turning `pr-readiness` off also stops auto-merge, the billing pause and the
 failed-check investigations.
+
+## When a workflow fails on the default branch
+
+The `pr-readiness` order watches pull requests and the merge queue. The
+`notify-mayor-on-main-failure` order covers what comes after: push and
+scheduled GitHub Actions runs on the default branch, such as a deployment or a
+nightly check.
+
+Every 10 minutes, for each rig whose `origin` is on GitHub, it reads the
+latest 100 runs on the default branch. When a workflow starts failing, it
+mails the mayor once: `Failed on main: <repository> <workflow> at <commit>`.
+The mail names the failed jobs, links the run, and says whether a later run
+has passed.
+
+- **One mail per breakage.** There are no more mails about that workflow until
+  it has passed and fails again.
+- **It ignores** cancelled and skipped runs, runs that a person started by
+  hand, and failures from before the order was installed.
+- **It only reports.** It re-runs nothing and files no bug; the mayor triages
+  the failure like any other work.
+
+It needs `gh` signed in, as the `pr-readiness` order does. Optional
+environment variables: `MAIN_FAILURE_DRY_RUN=1` prints the mail and sends
+nothing, and `MAIN_FAILURE_NOTICE_TO` sets who gets it.
+
+To run it now: `gc order run notify-mayor-on-main-failure`. To turn it off,
+add this to the city's `city.toml`:
+
+```toml
+[[orders.overrides]]
+name = "notify-mayor-on-main-failure"
+enabled = false
+```
 
 ## Deleting the steps of finished builds
 

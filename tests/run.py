@@ -13,7 +13,7 @@ import argparse, os, queue, shutil, signal, subprocess, sys, tempfile, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-SCENARIOS = os.path.join(HERE, "pr_readiness")
+SCENARIOS = os.path.join(HERE, "scenarios")
 PACKS = ("gc", "bd", "house", "compound-engineering")
 SCENARIO_TIMEOUT_SECS = 1200
 running = set()  # scenario processes, each the leader of its own group

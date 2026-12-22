@@ -1,0 +1,17 @@
+# notify-mayor-on-main-failure mails the mayor when a workflow starts failing
+# on a rig's default branch.
+#
+# The pr-readiness order watches pull requests and the merge queue. A push or
+# scheduled run on the default branch belongs to neither, so without this
+# order a failed deployment or a flaky test there goes unreported.
+#
+# It sends one mail when a workflow starts failing, and no more until that
+# workflow has passed and fails again. It only reports: the mayor decides what
+# to do. The rule is mechanical, so it runs as exec with no agent. See
+# assets/scripts/notify-mayor-on-main-failure.py.
+[order]
+description = "Mail the mayor when a workflow starts failing on the default branch"
+trigger = "cooldown"
+interval = "10m"
+timeout = "5m"
+exec = "$PACK_DIR/assets/scripts/notify-mayor-on-main-failure.py"
