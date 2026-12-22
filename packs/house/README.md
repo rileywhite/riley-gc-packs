@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.29.3"
+   version = "0.30.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.29.3"
+   version = "0.30.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.29.3"
+   version = "0.30.0"
    ```
 
 2. Run `gc import install`.
@@ -59,13 +59,13 @@ matter:
 Each agent picks a tier, and each provider maps the tier to one of its
 models. The tier names the kind of agent, so you place a new agent by asking
 what kind of agent it is, not how big a model it needs. Models are current as
-of 2026-11-21.
+of 2026-12-21.
 
 | Tier | For agents that | Claude | Codex | Gemini |
 |---|---|---|---|---|
-| principal | set the direction everything downstream builds on | claude-fable-5-2 | gpt-6.2-astra | gemini-3.1-pro-preview |
-| engineer | plan and review the work | claude-opus-5-5 | gpt-6.2-sol | gemini-3.8-flash |
-| operator | carry out defined work | claude-sonnet-5-5 | gpt-6.1-terra | gemini-3.8-flash |
+| principal | set the direction everything downstream builds on | claude-fable-5-2 | gpt-6.3-astra | gemini-3.1-pro-preview |
+| engineer | plan and review the work | claude-opus-5-6 | gpt-6.2-sol | gemini-3.8-flash |
+| operator | carry out defined work | claude-sonnet-5-6 | gpt-6.1-terra | gemini-3.8-flash |
 | custodian | keep things running unattended | claude-haiku-5-5 | gpt-6-luna | gemini-3.5-flash-lite |
 
 An agent with no tier set gets the provider default: `operator` at medium
@@ -102,10 +102,13 @@ would break on the others.
 
 ### Provider notes
 
-- **Codex CLI version:** the principal and engineer tiers need Codex CLI
-  0.171.0 or later, the first release with GPT-6.2 Astra and Sol. Operator,
-  GPT-6.1 Terra, needs 0.159.0 or later. OpenAI positions Terra for writing,
-  visual understanding and computer use rather than coding.
+- **Claude Code version:** the engineer and operator tiers, Opus 5.6 and
+  Sonnet 5.6, need Claude Code 2.1.354 or later.
+- **Codex CLI version:** principal, GPT-6.3 Astra, needs Codex CLI 0.177.2 or
+  later, the first release that lists it. Engineer, GPT-6.2 Sol, needs
+  0.171.0 or later. Operator, GPT-6.1 Terra, needs 0.159.0 or later. OpenAI
+  positions Terra for writing, visual understanding and computer use rather
+  than coding.
 - **Gemini 4 is not offered.** These packs use only models that Gemini CLI
   documents, and it documents no Gemini 4 model. Its changelog says it "has
   not been optimized for Gemini 4 Argon" and points users to Antigravity.
@@ -119,13 +122,13 @@ would break on the others.
   neither covers every tier, and Gemini CLI has none. See the table below.
 
 The packs leave out a portable speed option because it would do nothing on
-Gemini and on Claude's operator and custodian tiers. Fast mode also costs
-more on both providers that have it, so turn it on in a provider's own
+Gemini and on Claude's engineer, operator and custodian tiers. Fast mode also
+costs more on both providers that have it, so turn it on in a provider's own
 settings only where you want to pay for speed.
 
 | Provider | How to turn fast mode on | Tiers it covers |
 |---|---|---|
-| Claude Code | `"fastMode": true` in its settings, or `/fast` in a session | principal and engineer (Fable 5.2 needs `/fast` in the session as well) |
+| Claude Code | `"fastMode": true` in its settings, or `/fast` in a session | principal only (Fable 5.2 needs `/fast` in the session as well); Opus 5.6 runs at standard speed |
 | Codex | `service_tier = "fast"` in `config.toml`, or `/fast` in a session | all four, with ChatGPT sign-in only |
 | Gemini CLI | No fast mode | None |
 

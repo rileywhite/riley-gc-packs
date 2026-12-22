@@ -16,7 +16,7 @@ Add this to your city's `pack.toml`, next to `bd` and `house`, then run
 ```toml
 [imports.gc]
 source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-version = "0.29.3"
+version = "0.30.0"
 ```
 
 - **Use the import name `gc`.** The upstream gascity pack is written against
