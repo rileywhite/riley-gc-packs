@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.30.0"
+   version = "0.30.1"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.30.0"
+   version = "0.30.1"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.30.0"
+   version = "0.30.1"
    ```
 
 2. Run `gc import install`.
@@ -603,9 +603,16 @@ default branch, are not paused.
    tells the mayor. When the worktree is ready, it mails the mayor
    `Check fix ready to launch:`.
 4. The mayor launches the bug like any other work. The fix build either
-   updates the pull request, or opens a new one; the order then closes the
-   old one with a link to the new one. Either way, the order marks the
-   result ready once the fix's review approves it, and the checks run again.
+   updates the pull request, or opens a new one. If the new one contains
+   the old one's commits, the order closes the old one with a link to it.
+   If it does not, because it was built from the default branch, the old one
+   stays a draft until the new one merges, and is then marked ready again.
+   The order marks the fix ready once its review approves it, and the checks
+   run again.
+
+The order finds a bug's build through the build's input convoy, which tracks
+the bug. The bug can stay open: what counts is that the build's pull request
+merged.
 
 **The same failure on several pull requests.** When a pull request fails
 the same checks as another one in the same repository, it joins that
@@ -620,8 +627,8 @@ While two or more pull requests share an investigation:
 - the bug's fix goes on the default branch, in a pull request of its own,
   and the mayor gets one `Check fix ready to launch:` notice for all of
   them;
-- once the fix's pull request merges (or the bug is closed without a
-  build), the order releases the hold and marks the shared pull requests
+- once the fix's pull request merges (or the bug is closed and no build of
+  it is running or has an open pull request), the order releases the hold and marks the shared pull requests
   ready again, so their checks run on the fixed branch.
 
 ### Merge queues

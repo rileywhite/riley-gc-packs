@@ -200,7 +200,7 @@ the default branch, the order holds the merge queue until the fix's pull
 request merges, then marks them ready again. Otherwise the order has
 checked out the pull request's branch in `worktrees/<bug>`, so the build
 works on the pull request: it updates it, or opens a new pull request, and
-the order then closes the old one. **Keep `worktrees/<bug>` until the fix
+the order then closes the old one if the new one contains its commits. **Keep `worktrees/<bug>` until the fix
 build starts,** whatever your worktree clean-up rules say. A
 `Check fix waiting:` notice says why the worktree is not ready yet; launch
 the bug only after a `Check fix ready to launch:` notice.
