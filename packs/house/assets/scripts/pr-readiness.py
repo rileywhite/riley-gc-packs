@@ -47,10 +47,10 @@ City settings (see city-settings.py) change what it does:
                     request BLOCKED), and the order adds it to the queue,
                     once per head (gc.build.pr_queued_at); GitHub merges it
                     when the queue's checks pass. Otherwise GitHub's merge
-                    state must be CLEAN, and the order squash-merges it. Either way only the head that
-                    was checked is merged, and gc.build.pr_auto_merged_at is
+                    state must be CLEAN, and the order squash-merges it.
+                    Either way only the head that was checked is merged, and gc.build.pr_auto_merged_at is
                     recorded when it merges. A refused merge or queue entry
-                    is retried, up to 3 times per head
+                    is retried, up to 3 times per head and run of its checks
   checks-paused on  no pull request is marked ready, re-run or merged. The
                     order turns it on when a check failed because GitHub
                     Actions is out of minutes, cancels the repository's
@@ -85,6 +85,12 @@ re-running a check that fails anyway. A shared fix goes on the default
 branch, not on one pull request's branch. When the fix's pull request
 merges (or the bug is closed and has no build), the order releases the
 hold, and marks the shared pull requests ready again so their checks run.
+
+GitHub can go on testing a pull request with the default branch as it was
+before a fix. So the order has GitHub rebase a released pull request before
+marking it ready, unless GitHub would test it with the current default
+branch and no failed check is listed on its head. It hands one GitHub cannot
+rebase to the steward.
 
 A merge queue runs its checks on a temporary commit (branch
 gh-readonly-queue/<base>/pr-<n>-<sha>), not on the pull request's head. The
@@ -196,6 +202,7 @@ SETTINGS = {"auto-merge": False, "hold-new-work": True, "checks-paused": True}
 # When a person last turned checks-paused off (ISO 8601), or "".
 UNPAUSED_AT = ""
 RERUN_GRACE_SECS = 600
+REBASE_WAIT_SECS = 900
 # A failure joins an investigation whose bug is not fixed yet only if that
 # investigation saw a failure this recently; an older one is likely another
 # cause with the same check names.
@@ -436,7 +443,8 @@ def builds(rig, rig_path, repo):
     return roots
 
 
-# (rig, bug) pairs whose fix has a build, as evaluate_rig found them this run.
+# (rig, bug) pairs with a build that has not merged, as evaluate_rig found
+# them this run.
 FIX_BUILT = set()
 
 
@@ -456,7 +464,7 @@ def fix_builds(rig, roots, bug):
     found = [r for r in roots.values()
              if {meta(r).get("gc.var.convoy_id"), meta(r).get("gc.input_convoy_id")} & convoys
              or bug in r["_members"] or bug in r["_item_roots"]]
-    if found:
+    if any(not meta(r).get("gc.build.pr_merged_at") for r in found):
         FIX_BUILT.add((rig, bug))
     return found
 
@@ -758,6 +766,12 @@ DEQUEUE = """mutation($id: ID!) {
   dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { state } }
 }"""
 
+REBASE = """mutation($id: ID!, $head: GitObjectID!) {
+  updatePullRequestBranch(input: {pullRequestId: $id, expectedHeadOid: $head, updateMethod: REBASE}) {
+    pullRequest { headRefOid }
+  }
+}"""
+
 # GitHub's removal reasons are free text; these words mean a check failed
 # or ran out of time.
 QUEUE_CHECK_RE = re.compile(r"check|time[ds]?[ _-]?out", re.I)
@@ -891,12 +905,20 @@ def rerun_cancelled(state):
             act(f"re-run run {rid} in {repo}, cancelled by the pause", ["gh", "run", "rerun", rid, "-R", repo])
 
 
-def required_checks(repo, num):
+def run_of(url):
+    m = re.search(r"/actions/runs/(\d+)", url or "")
+    return int(m.group(1)) if m else 0
+
+
+def required_checks(repo, pr, seen_runs=None):
     """GitHub's verdict on a pull request's required checks: "none" when the
     repository requires none, "pass" when none failed, none is pending and
     at least one passed (a skip is not a pass), "fail" when one failed or
-    was cancelled, else "wait"."""
-    rc, out, err = run(["gh", "pr", "checks", str(num), "-R", repo, "--required"])
+    was cancelled, else "wait". Marking a pull request ready again starts a
+    new run on the same head, and until that run creates a required job,
+    GitHub still lists the job's earlier result: that is "wait" too. The
+    runs the verdict came from are added to seen_runs."""
+    rc, out, err = run(["gh", "pr", "checks", str(pr["number"]), "-R", repo, "--required"])
     text = out + err
     if "no required checks" in text or "no checks reported" in text:
         return "none"
@@ -909,6 +931,15 @@ def required_checks(repo, num):
     # run after "ready" starts, so a skip alone is not a pass.
     if any(st not in ("pass", "skipping") for st in states) or "pass" not in states:
         return "wait"
+    runs = {r for r in (run_of(l) for l in out.splitlines()) if r}
+    if seen_runs is not None:
+        seen_runs.extend(sorted(runs))
+    rollup = [(run_of(c.get("detailsUrl")), c) for c in pr.get("statusCheckRollup") or []]
+    for r in runs:
+        workflows = {c.get("workflowName") for i, c in rollup if i == r and c.get("workflowName")}
+        if any(i > r and c.get("workflowName") in workflows and (c.get("status") or "").upper() != "COMPLETED"
+               for i, c in rollup):
+            return "wait"
     return "pass"
 
 
@@ -974,14 +1005,24 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             fix_cache[bug] = fix_builds(rig, roots, bug)
         return fix_cache[bug]
 
-    def fix_done(bug, since):
-        """True when a build of the bug merged after the investigation opened
-        (the bug itself can stay open until someone closes it), or the bug
-        was closed and no build of it is running or has an open pull request."""
+    def retested(bug, nums, since):
+        """True when one of these pull requests was marked ready on a branch
+        with this bug's fix before the investigation opened: it failed with
+        the fix, so the fix is not enough."""
+        return any((state["prs"].get(pr_key(repo, n)) or {}).get("tested_fix", {}).get(bug, since) < since
+                   for n in nums)
+
+    def fix_done(bug, since, nums):
+        """True when a build of the bug merged after the investigation opened,
+        or before it but none of its pull requests was tested with that fix
+        yet (the bug itself can stay open until someone closes it); or the
+        bug was closed and no build of it is running or has an open pull
+        request."""
         built = fix_roots(bug)
         if built is None:
             return False
-        if any((meta(r).get("gc.build.pr_merged_at") or "") > since for r in built):
+        merged = [meta(r)["gc.build.pr_merged_at"] for r in built if meta(r).get("gc.build.pr_merged_at")]
+        if any(at > since for at in merged) or (merged and not retested(bug, nums, since)):
             return True
         b = bd_show(rig, bug)
         if not b or b.get("status") != "closed":
@@ -997,7 +1038,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             continue
         open_ = inv.get("status") != "closed"
         bug = m.get(INV + "bug", "") if m.get(INV + "outcome") == "bug" else ""
-        live = open_ or (bool(bug) and not fix_done(bug, inv.get("created_at") or ""))
+        live = open_ or (bool(bug) and not fix_done(bug, inv.get("created_at") or "", inv_prs(m)))
         last = max(inv.get("created_at") or "", m.get(INV + "joined_at") or "")
         invs.append({"id": inv["id"], "failed": m.get(INV + "failed", ""), "prs": inv_prs(m),
                      "open": open_, "bug": bug, "live": live, "queue_runs": m.get(INV + "queue_runs", ""),
@@ -1021,6 +1062,13 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     def entry(num):
         return state["prs"].setdefault(pr_key(repo, num), {})
 
+    def tip(num):
+        """A pull request's head as it was before the order rebased it."""
+        head, rebased = prs[num]["headRefOid"], entry(num).get("rebased", {})
+        while head in rebased:
+            head = rebased[head]
+        return head
+
     # Remember which build each of our pull requests belongs to, so that a
     # merge can be recorded on it once the pull request leaves the open list.
     for num, root in ours.items():
@@ -1037,13 +1085,20 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     def open_case(num, root, kinds, involved, main_conflict, facts):
         pr = prs[num]
         key = pr_key(repo, num)
-        fp = fingerprint(kinds, pr["headRefOid"], [f"{n}:{prs[n]['headRefOid']}" for n in involved],
-                         main_conflict)
+        fp = fingerprint(kinds, tip(num), [f"{n}:{tip(n)}" for n in involved], main_conflict)
         e = entry(num)
+        if fp in e.get("ready_fps", []):
+            return "ready"
         if (e.get("case") or {}).get("fp") == fp:
             # This exact situation was already handed over. True while the
-            # case is still open, False once the steward has decided it.
-            return key in cases_by_pr
+            # case is still open; once decided, "ready" if the steward said
+            # so (the pull request went back to a draft since), else False.
+            if key in cases_by_pr:
+                return True
+            if meta(bd_show("", e["case"].get("bead", "")) or {}).get(META + "decision") == "ready":
+                e.setdefault("ready_fps", []).append(fp)
+                return "ready"
+            return False
         old = cases_by_pr.get(key)
         if old and meta(old).get(META + "fingerprint") == fp:
             e["case"] = {"fp": fp, "bead": old["id"], "at": NOW}
@@ -1174,9 +1229,6 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             e["status"] = (f"ready: auto-merge waits: {hold['id']} found the same failure on "
                            f"{len(hold['prs'])} pull requests; it merges after the fix")
             return
-        failed = e.get("merge_failed") or {}
-        if failed.get("head") == head and failed.get("count", 0) >= MERGE_ATTEMPTS:
-            return
         if info is None:
             e["status"] = "ready: auto-merge waits (cannot read the merge queue)"
             return
@@ -1198,7 +1250,8 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
                 return
         if review_verdict(rig, root) != "approved":
             return
-        required = required_checks(repo, num)
+        runs = []
+        required = required_checks(repo, pr, runs)
         if required == "none":
             e["status"] = "ready: no required checks, so it is not merged automatically"
             return
@@ -1206,6 +1259,14 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             return
         if required != "pass":
             e["status"] = "ready: auto-merge waits for its required checks"
+            return
+        # Refusals count for one head and one run of its checks: a new run
+        # starts over.
+        failed = e.get("merge_failed") or {}
+        if failed.get("head") != head or failed.get("runs") != runs:
+            failed = {"head": head, "runs": runs, "count": 0}
+        if failed["count"] >= MERGE_ATTEMPTS:
+            e["status"] = f"ready: auto-merge refused {failed['count']} time(s); not tried again"
             return
         if info["enabled"]:
             what = "add it to the merge queue"
@@ -1223,16 +1284,16 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         if not ok:
             # GitHub can refuse for reasons that clear on their own, such as
             # a check it still expects. Try again next run, a few times.
-            count = (failed.get("count", 0) if failed.get("head") == head else 0) + 1
-            e["merge_failed"] = {"head": head, "count": count}
+            count = failed["count"] + 1
+            e["merge_failed"] = {**failed, "count": count}
             e["status"] = f"ready: auto-merge refused {count} time(s)"
             if count >= MERGE_ATTEMPTS:
                 warn(f"{key}: auto-merge refused {count} times; giving up on head {head[:12]}")
                 mail_mayor(f"Auto-merge failed: {key}",
                            f"Auto-merge is on, and {pr['url']} passed its required checks, but GitHub refused "
                            f"to {what} {count} times on head {head[:12]} (see the pr-readiness order's log). "
-                           f"The order stops trying this head; a new push starts over. Tell the user.",
-                           f"auto-merge-failed:{key}:{head}")
+                           f"The order stops trying this head until its checks run again. Tell the user.",
+                           f"auto-merge-failed:{key}:{head}:{'-'.join(map(str, runs))}")
             return
         e.pop("merge_failed", None)
         if info["enabled"]:
@@ -1429,7 +1490,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             return
         m = meta(root)
         recorded = m.get("gc.build.pr_checks") == "passed" and m.get("gc.build.pr_checks_head") == head
-        if result == "passed" and not recorded and required_checks(repo, num) not in ("pass", "none"):
+        if result == "passed" and not recorded and required_checks(repo, pr) not in ("pass", "none"):
             # The rollup can look finished in the moment after "ready",
             # before the new runs list their jobs: a draft-era skip, plus a
             # success from a job that is not required. Wait for GitHub's
@@ -1526,6 +1587,94 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             act(f"nudge {sid}", ["gc", "session", "nudge", sid, "--delivery", "wait-idle", reason], cwd=CITY)
         log(f"{pr_key(repo, num)}: turned back into a draft (build {root['id']} still running)")
 
+    def same_changes(old, new, main):
+        """True when the commits of new since main make the same changes, in
+        the same order, as those of old since it left main."""
+        def patches(head):
+            rc, out, _ = git(rig_path, "merge-base", main, head)
+            if rc != 0:
+                return None
+            rc, out, _ = run(["sh", "-c", 'set -e; git -C "$1" log -p --reverse --no-merges "$2..$3" '
+                                          '| git patch-id --stable', "sh", rig_path, out.strip(), head])
+            return [l.split()[0] for l in out.splitlines() if l.strip()] if rc == 0 else None
+        a, b = patches(old), patches(new)
+        return bool(a) and a == b
+
+    def fixed_bugs(num):
+        """Fixed bugs whose investigations cover this pull request, and whose
+        fix it has not been tested with since."""
+        return [i["bug"] for i in invs if i["bug"] and not i["live"] and str(num) in i["prs"]
+                and i["bug"] not in entry(num).get("tested_fix", {})]
+
+    def on_main(num, main):
+        """True when GitHub tests this pull request with the current main and
+        no earlier failure is listed on its head. GitHub can keep an old test
+        merge after main moves, and a new run would use that one."""
+        pr = prs[num]
+        head = pr["headRefOid"]
+        if git(rig_path, "merge-base", "--is-ancestor", main, head)[0] == 0:
+            return True
+        if failed_check_runs(pr):
+            return False
+        ref = f"refs/pull/{num}/merge"
+        rc, out, _ = git(rig_path, "ls-remote", "origin", ref)
+        sha = out.split()[0] if rc == 0 and out.strip() else None
+        if not sha or not ensure_commit(rig_path, sha, ref):
+            return False
+        rc, out, _ = git(rig_path, "rev-parse", f"{sha}^1", f"{sha}^2")
+        return rc == 0 and out.split() == [main, head]
+
+    def rebased(num, root, main):
+        """Bring a pull request whose failure was fixed on main up to date
+        before its checks run. True when that is done or not needed. The
+        rebase takes effect by the next run."""
+        pr, e = prs[num], entry(num)
+        key, head = pr_key(repo, num), pr["headRefOid"]
+        asked = e.get("rebasing")
+        if asked and asked["from"] != head:
+            e.pop("rebasing")
+            if ensure_commit(rig_path, asked["from"], f"refs/pull/{num}/head") and same_changes(asked["from"], head, main):
+                e.setdefault("rebased", {})[head] = asked["from"]
+                record_on_root(root, {"gc.build.pr_rebased_at": iso(NOW)},
+                               f"PR #{num}: GitHub rebased it onto {base} at the pr-readiness order's request "
+                               f"({asked['from'][:12]} is now {head[:12]}), with the same changes.")
+                log(f"{key}: rebased onto {base}")
+        if not fixed_bugs(num) or head in e.get("rebased", {}) or on_main(num, main):
+            return True
+        failed = ""
+        if asked and asked["from"] == head:
+            if NOW - asked["at"] < REBASE_WAIT_SECS:
+                e["status"] = f"draft: being rebased onto {base}"
+                return False
+            failed = "GitHub accepted the rebase, but the branch did not change"
+        elif not (e.get("case") or {}).get("rebase") == head:
+            info = queue_info(repo, num)
+            if not info:
+                e["status"] = f"draft: waits to be rebased onto {base} (cannot read it on GitHub)"
+                return False
+            cmd = ["gh", "api", "graphql", "-f", f"query={REBASE}", "-f", f"id={info['id']}", "-f", f"head={head}"]
+            if DRY:
+                act(f"rebase {key} onto {base}", cmd)
+                return False
+            rc, out, err = run(cmd)
+            if rc == 0:
+                e["rebasing"] = {"from": head, "at": NOW}
+                e["status"] = f"draft: being rebased onto {base}"
+                log(f"{key}: asked GitHub to rebase it onto {base}; its fix is there")
+                return False
+            failed = ((err or out).strip().splitlines() or ["no reason given"])[-1][:300]
+        e.pop("rebasing", None)
+        opened = open_case(num, root, ["cannot-rebase"], [], False,
+                           [f"The fix for its failed check is on {base}, and it must be rebased to be tested with "
+                            f"it, but GitHub could not rebase it: {failed or 'see the earlier case'}. Marked ready as it is, "
+                            f"its checks can fail again the same way."])
+        if e.get("case"):
+            e["case"]["rebase"] = head
+        if opened is True:
+            outcome(num, "with the pr-steward: cannot-rebase")
+        e["status"] = "draft: case (cannot-rebase)"
+        return opened == "ready"
+
     # 2. Finished drafts, oldest build first.
     ready_ours = {n for n, r in ours.items() if not prs[n]["isDraft"]}
     ready_foreign = {n for n, p in prs.items() if n not in ours and not p["isDraft"]}
@@ -1564,7 +1713,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
 
         kinds, involved, facts = [], [], []
         reviewed = meta(root).get("gc.build.code_review_head", "")
-        if reviewed and reviewed != head:
+        if reviewed and reviewed not in (head, tip(num)):
             kinds.append("head-moved")
             facts.append(f"Its head {head[:12]} is not the reviewed commit {reviewed[:12]}.")
         main_conf = merge_conflicts(rig_path, main, head)
@@ -1575,6 +1724,10 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             kinds.append("conflicts-with-main")
             facts.append(f"It conflicts with {base} in: {', '.join(main_conf[:20])}.")
         mine = changed_files(rig_path, main, head)
+        if not main_conf and not SETTINGS["checks-paused"] and not rebased(num, root, main):
+            continue
+        if reviewed == tip(num) and "head-moved" in kinds:
+            kinds, facts = [], []  # the order's own rebase, just confirmed
 
         hold_for, overlaps = None, []
         for other in sorted(ready_ours):
@@ -1599,21 +1752,25 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
                     foreign_hold = other
 
         if kinds:  # head moved or conflicts with main: needs a decision now
-            if open_case(num, root, kinds, [], bool(main_conf), facts):
-                outcome(num, f"with the pr-steward: {', '.join(kinds)}")
-            e["status"] = f"draft: case ({', '.join(kinds)})"
-            continue
+            opened = open_case(num, root, kinds, [], bool(main_conf), facts)
+            if opened != "ready" or main_conf:
+                if opened is True:
+                    outcome(num, f"with the pr-steward: {', '.join(kinds)}")
+                e["status"] = f"draft: case ({', '.join(kinds)})"
+                continue
         if hold_for:
             e["status"] = f"draft: waiting for our #{hold_for} to merge (they conflict)"
             outcome(num, f"waiting: conflicts with our #{hold_for}; marked ready after that merges")
             continue
         if overlaps:
-            if open_case(num, root, ["shares-files-with-ours"], overlaps, False,
-                         [f"It merges cleanly, but shares files with our ready "
-                          f"{', '.join('#' + str(n) for n in overlaps)}."]):
-                outcome(num, "with the pr-steward: shares-files-with-ours")
-            e["status"] = "draft: case (shares-files-with-ours)"
-            continue
+            opened = open_case(num, root, ["shares-files-with-ours"], overlaps, False,
+                               [f"It merges cleanly, but shares files with our ready "
+                                f"{', '.join('#' + str(n) for n in overlaps)}."])
+            if opened != "ready":
+                if opened is True:
+                    outcome(num, "with the pr-steward: shares-files-with-ours")
+                e["status"] = "draft: case (shares-files-with-ours)"
+                continue
         if foreign_hold:
             hold = e.setdefault("foreign_hold", {})
             since = hold.get(str(foreign_hold)) or NOW
@@ -1635,6 +1792,8 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         note += f" and it merges cleanly into {base}"
         note += (f"; it overlaps foreign pull requests {', '.join(foreign_notes)}, which never block it."
                  if foreign_notes else ".")
+        for bug in fixed_bugs(num):
+            e.setdefault("tested_fix", {})[bug] = iso(NOW)
         record_on_root(root, {"gc.build.pr_ready_at": iso(NOW)}, note)
         outcome(num, "ready")
         prs[num]["isDraft"] = False
@@ -1828,7 +1987,7 @@ def follow_up_shared(state, inv, m, bug, rig, repo, shared):
     waiting = []
     for n, h in shared.items():
         e = state["prs"].get(pr_key(repo, n))
-        if e and (e.get("check") or {}).get("head") == h:
+        if e and (e.get("check") or {}).get("head") == h and e["check"].get("bead") == inv["id"]:
             e["check"]["bug"] = bug
             waiting.append(n)
     b = bd_show(rig, bug)

@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.30.1"
+   version = "0.30.2"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.30.1"
+   version = "0.30.2"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.30.1"
+   version = "0.30.2"
    ```
 
 2. Run `gc import install`.
@@ -630,6 +630,17 @@ While two or more pull requests share an investigation:
 - once the fix's pull request merges (or the bug is closed and no build of
   it is running or has an open pull request), the order releases the hold and marks the shared pull requests
   ready again, so their checks run on the fixed branch.
+
+**Rebasing after a fix.** GitHub can go on testing a pull request against
+the default branch as it was before the fix. So before the order marks a
+released pull request ready, it checks what GitHub would test. If that does
+not include the current default branch, or the head already has a failed
+check, the order asks GitHub to rebase the branch, and marks the pull
+request ready on its next run. The review still counts, because the order
+checks that the rebased commits make the same changes. If GitHub cannot
+rebase it, or it conflicts with the default branch, the pr-steward decides.
+The order does this once for each fix, so a fix that does not work cannot
+start a loop.
 
 ### Merge queues
 

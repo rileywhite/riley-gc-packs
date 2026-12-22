@@ -60,6 +60,7 @@ longer.
 | `shares-files-with-ours` | **ready** when the two pull requests change different parts of the shared files and neither changes something the other relies on, such as a name, signature, configuration key, schema or behaviour. **hold** when they touch the same behaviour or one depends on the other: once the other merges, the order re-checks this one, and its check run then tests both together. |
 | `head-moved` | **ready** when the commits after the reviewed commit only merge the default branch without edits of their own, or only fix typos, formatting or comments. **escalate** when they change behaviour: that code was never reviewed. |
 | `conflicts-with-main` | **escalate**: it needs a rebase. Name the conflicting files. |
+| `cannot-rebase` | **escalate**: the fix for its failed check is on the default branch, and GitHub could not rebase it. Give GitHub's reason. |
 | `ready-again-while-running` | **escalate**: an agent keeps marking it ready before its build finishes. Name the build. |
 
 A case can have more than one kind. Settle it by the most cautious kind.
