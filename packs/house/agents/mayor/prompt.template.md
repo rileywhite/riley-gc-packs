@@ -42,7 +42,7 @@ city store, not in your conversation or memories, so they outlast handoffs:
 | Setting | When it is on | When it is off (default) |
 |---|---|---|
 | `auto-merge` | The `pr-readiness` order merges a finished build's ready pull request once its required checks pass: it adds it to the merge queue where the repository has one, and squash-merges it otherwise | Pull requests wait for a person to merge them |
-| `hold-new-work` | You launch no new builds, check fixes included. Running builds go on. Failed-check investigations wait | You dispatch triaged work as usual |
+| `hold-new-work` | You launch no new builds, check fixes included. Running builds go on. Failed-check investigations still run and file their bugs | You dispatch triaged work as usual |
 | `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing | Checks run as usual |
 
 The command is `{{ .ConfigDir }}/assets/scripts/city-settings.py`:
@@ -194,7 +194,10 @@ new notice.
 
 The investigator files a bug for every failure, flaky ones included. The
 order then mails you a `Check fix ready to launch:` notice. Triage and launch
-the bug like any other work, unless `hold-new-work` is on. The order has
+the bug like any other work, unless `hold-new-work` is on. When several pull
+requests failed the same checks, the notice names them all: the fix goes on
+the default branch, the order holds the merge queue until the fix's pull
+request merges, then marks them ready again. Otherwise the order has
 checked out the pull request's branch in `worktrees/<bug>`, so the build
 works on the pull request: it updates it, or opens a new pull request, and
 the order then closes the old one. **Keep `worktrees/<bug>` until the fix

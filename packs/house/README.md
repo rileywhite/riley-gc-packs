@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.29.2"
+   version = "0.29.3"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.29.2"
+   version = "0.29.3"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.29.2"
+   version = "0.29.3"
    ```
 
 2. Run `gc import install`.
@@ -547,7 +547,7 @@ and why. All three are off until someone turns them on.
 | Setting | When it is on |
 |---|---|
 | `auto-merge` | The order merges a finished build's ready pull request once at least one required check passed, no check has failed and its review approved it. A skipped required check is not a pass. Where the default branch has a merge queue, the pull request must have no conflicts (`mergeable` `MERGEABLE`; GitHub reports every pull request on such a branch `BLOCKED`), and the order adds it to the queue (see "Merge queues"). Otherwise GitHub must say it can merge (`mergeStateStatus` `CLEAN`), and the order squash-merges it. Either way it merges only the head it checked, and records `gc.build.pr_auto_merged_at` when the pull request merges. If GitHub refuses, the order tries again on its next runs, and mails the mayor after 3 refusals |
-| `hold-new-work` | The mayor launches no new builds; running builds go on. Failed-check investigations wait to be dispatched |
+| `hold-new-work` | No new work is dispatched automatically: the mayor launches no new builds, check fixes included. Running builds go on. Failed-check investigations still run, so a failure is diagnosed and its bug filed; only the fix build waits |
 | `checks-paused` | The order marks no pull request ready, re-runs no checks and merges nothing |
 
 Show or change them from the city root:
@@ -586,10 +586,12 @@ default branch, are not paused.
 1. The order opens an investigation (a city bead labelled
    `check-investigation`), turns the pull request back into a draft, and
    sends the investigation to the `check-investigator` agent with
-   `gc sling --no-formula`. While `hold-new-work` is on, investigations
-   wait.
+   `gc sling --no-formula`. Investigations run even while `hold-new-work`
+   is on.
 2. The investigator reads the failed jobs' logs, and files a bug in the rig
-   (labelled `check-fix`) with the cause and how to verify a fix. It never
+   (labelled `check-fix`) with the cause and how to verify a fix. If the
+   rig already has an open bug for the same cause, it links that bug
+   instead (`--use-bug`). It never
    re-runs a check or changes code. If the failure turns out to be billing
    after all, it reports that instead, and the order pauses checks.
 3. The order checks out the pull request's branch in `worktrees/<bug>`. A
@@ -601,6 +603,23 @@ default branch, are not paused.
    updates the pull request, or opens a new one; the order then closes the
    old one with a link to the new one. Either way, the order marks the
    result ready once the fix's review approves it, and the checks run again.
+
+**The same failure on several pull requests.** When a pull request fails
+the same checks as another one in the same repository, it joins that
+investigation instead of opening a new one, if the investigation is still
+open, or its bug is not fixed yet and it saw a failure in the last 24
+hours. The cause is likely
+shared, such as a new vulnerability advisory against the default branch.
+While two or more pull requests share an investigation:
+
+- the order holds the repository's merge queue: it takes out the pull
+  requests it added, and adds none, except the fix's own pull request;
+- the bug's fix goes on the default branch, in a pull request of its own,
+  and the mayor gets one `Check fix ready to launch:` notice for all of
+  them;
+- once the fix's pull request merges (or the bug is closed without a
+  build), the order releases the hold and marks the shared pull requests
+  ready again, so their checks run on the fixed branch.
 
 ### Merge queues
 

@@ -9,8 +9,9 @@ off, and records who changed it, when and why:
                  it to the merge queue where the branch has one, and
                  squash-merges it otherwise.
                  off (default): the pull request waits for a person.
-  hold-new-work  on: the mayor launches no new builds; running builds go on.
-                 Failed-check investigations wait until it is off.
+  hold-new-work  on: the mayor launches no new builds, check fixes
+                 included; running builds go on. Failed-check
+                 investigations still run and file their bugs.
                  off (default): the mayor dispatches triaged work.
   checks-paused  on: GitHub Actions is out of minutes, or a person paused
                  checks. The pr-readiness order marks no pull request ready,

@@ -29,7 +29,10 @@ Call it `PRR` below.
 
 1. Read the evidence: `PRR --investigation <bead>`. It names the pull
    request, its head commit, its branch, and each failed check with its job
-   id and GitHub's annotations. If it says the check failed in the merge
+   id and GitHub's annotations. If it lists several pull requests, they all
+   failed the same checks: look first for a cause they share, such as the
+   default branch, a dependency advisory or the workflow. If one of them
+   fails for a different cause, say so in the bug. If it says the check failed in the merge
    queue, the queue ran it on a temporary commit: the pull request merged
    with the default branch and the pull requests queued ahead of it. The
    cause can be in that combination, such as a clash with a change that
@@ -47,7 +50,15 @@ Call it `PRR` below.
      the workflow or a service it calls is broken. Find the cause as far as
      the log and the code show it. You may read the repository at the pull
      request's head; do not build or run tests.
-4. File the bug:
+4. Look for an open bug in the rig with the same cause, such as one the
+   mayor filed by hand: `gc bd --rig <rig> list --type bug --status open`.
+   If there is one, link it instead of filing a new one, and stop:
+
+   ```bash
+   PRR --use-bug <bead> --bug <id>
+   ```
+
+5. Otherwise, file the bug:
 
    ```bash
    PRR --file-bug <bead> --title "<what fails, in a short phrase>" --body-file <file>
@@ -61,7 +72,8 @@ Call it `PRR` below.
    - the cause, or your best explanation, marked as a guess when it is one;
    - whether the failure is intermittent, and the evidence for that;
    - where the fix belongs: the pull request's change, a test, the
-     workflow, or something else;
+     workflow, the default branch (always, when several pull requests share
+     the cause), or something else;
    - how to verify the fix.
 
 ## Finish

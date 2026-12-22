@@ -59,7 +59,9 @@ City settings (see city-settings.py) change what it does:
                     the runs it cancelled are re-run. A billing failure that
                     finished before that is left over from the same outage:
                     the order re-runs it rather than pausing again.
-  hold-new-work on  failed-check investigations wait to be dispatched.
+  hold-new-work     not read here. Investigations run during a hold; only
+                    the fix build waits, because the mayor launches no new
+                    builds.
 
 When a check fails for any other reason, the order opens an investigation
 (a city bead labelled check-investigation), turns the pull request back into
@@ -69,6 +71,20 @@ a billing stop (`--billing`). For a filed bug, the order checks out the pull
 request's branch in worktrees/<bug>, so a build of the bug works on the
 pull request, and mails the mayor to launch it. If the fix build opens a new
 pull request instead, the order closes the old one with a link.
+
+When several of our pull requests fail the same check in the same
+repository (the same failed check names, on pull requests or in the merge
+queue), they share one investigation: the failure is likely in what they
+have in common, such as the default branch. A later failure joins the
+investigation while it is open, or while the bug it filed is not yet fixed
+and it saw a failure in the last 24 hours.
+Once two pull requests share an investigation, the order holds that
+repository's merge queue: it takes the pull requests it added out of the
+queue and adds none, except the fix's own pull request, so the queue stops
+re-running a check that fails anyway. A shared fix goes on the default
+branch, not on one pull request's branch. When the fix's pull request
+merges (or the bug is closed without a build), the order releases the
+hold, and marks the shared pull requests ready again so their checks run.
 
 A merge queue runs its checks on a temporary commit (branch
 gh-readonly-queue/<base>/pr-<n>-<sha>), not on the pull request's head. The
@@ -123,6 +139,8 @@ Modes:
   --file-bug <bead> --title T --body-file F
                                file the investigation's bug in the rig and
                                close the investigation
+  --use-bug <bead> --bug B     the rig already has bug B for this failure:
+                               link it and close the investigation
   --billing <bead> --reason R  the failure is GitHub billing: pause checks,
                                cancel runs, close the investigation
 
@@ -178,6 +196,10 @@ SETTINGS = {"auto-merge": False, "hold-new-work": True, "checks-paused": True}
 # When a person last turned checks-paused off (ISO 8601), or "".
 UNPAUSED_AT = ""
 RERUN_GRACE_SECS = 600
+# A failure joins an investigation whose bug is not fixed yet only if that
+# investigation saw a failure this recently; an older one is likely another
+# cause with the same check names.
+JOIN_SECS = 24 * 3600
 MERGE_ATTEMPTS = 3
 
 NOW = int(time.time())
@@ -707,6 +729,10 @@ ENQUEUE = """mutation($id: ID!, $head: GitObjectID!) {
   }
 }"""
 
+DEQUEUE = """mutation($id: ID!) {
+  dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { state } }
+}"""
+
 # GitHub's removal reasons are free text; these words mean a check failed
 # or ran out of time.
 QUEUE_CHECK_RE = re.compile(r"check|time[ds]?[ _-]?out", re.I)
@@ -867,6 +893,33 @@ def queued_status(info, note=""):
     return f"queued to merge: {pos}" + (f", {st}" if st else "") + (f" ({note})" if note else "")
 
 
+def inv_prs(m):
+    """An investigation's pull requests: {number: head}, in the order they
+    failed. Investigations from before 0.29.3 name one, in pr and head."""
+    out = {}
+    for item in (m.get(INV + "prs") or "").split(","):
+        num, _, head = item.partition("@")
+        if num.strip():
+            out[num.strip()] = head.strip()
+    if not out and m.get(INV + "pr"):
+        out[str(m[INV + "pr"])] = m.get(INV + "head", "")
+    return out
+
+
+def prs_value(prs):
+    return ",".join(f"{n}@{h}" for n, h in prs.items())
+
+
+def recent_investigations():
+    """Open investigations, and those closed within the lookback."""
+    since = iso(NOW - LOOKBACK_DAYS * 86400)
+    found = {}
+    for inv in bd_list("", "--label", INV_LABEL, "--status", "open", "--limit", "0") + \
+            bd_list("", "--all", "--label", INV_LABEL, "--status", "closed", "--closed-after", since, "--limit", "0"):
+        found.setdefault(inv["id"], inv)
+    return sorted(found.values(), key=lambda b: b.get("created_at") or "")
+
+
 def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     repo = github_repo(rig_path)
     if not repo:
@@ -888,6 +941,50 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     ours = map_ours(prs, roots, worktree_branches(rig_path))
     if not ours:
         return
+
+    def fix_roots(bug):
+        return [r for r in roots.values() if bug in r["_members"] or bug in r["_item_roots"]]
+
+    def fix_done(bug):
+        """True when the bug's fix merged, its build's pull request was
+        closed, or the bug was closed without a build."""
+        b = bd_show(rig, bug)
+        if not b or b.get("status") != "closed":
+            return False
+        built = fix_roots(bug)
+        return not built or any(meta(r).get("gc.build.pr_merged_at")
+                                or meta(r).get("gc.build.pr_readiness") == "closed without merging"
+                                for r in built)
+
+    # This repository's investigations. Live: open, or the bug it filed is
+    # not fixed yet; a new failure of the same checks joins a live one.
+    invs = []
+    for inv in recent_investigations():
+        m = meta(inv)
+        if m.get(INV + "repo") != repo or m.get(INV + "outcome") == "merged":
+            continue
+        open_ = inv.get("status") != "closed"
+        bug = m.get(INV + "bug", "") if m.get(INV + "outcome") == "bug" else ""
+        live = open_ or (bool(bug) and not fix_done(bug))
+        last = max(inv.get("created_at") or "", m.get(INV + "joined_at") or "")
+        invs.append({"id": inv["id"], "failed": m.get(INV + "failed", ""), "prs": inv_prs(m),
+                     "open": open_, "bug": bug, "live": live, "queue_runs": m.get(INV + "queue_runs", ""),
+                     "recent": open_ or last >= iso(NOW - JOIN_SECS)})
+
+    def shared_hold():
+        """The live investigation shared by two or more pull requests, if
+        any: it holds this repository's merge queue."""
+        return next((i for i in invs if i["live"] and len(i["prs"]) >= 2), None)
+
+    def is_fix_of(num, bug):
+        built = fix_roots(bug) if bug else []
+        return ours.get(num) in built or any(num in r["_prs"] for r in built)
+
+    def queue_hold_for(num):
+        hold = shared_hold()
+        if not hold or is_fix_of(num, hold["bug"]):
+            return None  # none, or the fix's own pull request
+        return hold
 
     def entry(num):
         return state["prs"].setdefault(pr_key(repo, num), {})
@@ -957,9 +1054,16 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         key, head = pr_key(repo, num), pr["headRefOid"]
         if (e.get("check") or {}).get("head") == head:
             return
+        # The same failure on another pull request joins; a fix's own pull
+        # request never joins the investigation it fixes.
+        same = next((i for i in invs if i["live"] and i["recent"] and i["failed"] == failed
+                     and str(num) not in i["prs"] and not is_fix_of(num, i["bug"])), None)
+        if same:
+            join_investigation(num, root, failed, same, queue_run_ids)
+            return
         md = {INV + "repo": repo, INV + "pr": str(num), INV + "rig": rig, INV + "root": root["id"],
               INV + "head": head, INV + "branch": pr.get("headRefName", ""), INV + "url": pr["url"],
-              INV + "failed": failed}
+              INV + "failed": failed, INV + "prs": f"{num}@{head}"}
         where = ""
         if queue_run_ids is not None:
             md[INV + "queue_runs"] = ",".join(queue_run_ids)
@@ -975,6 +1079,8 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         if not ok:
             return
         bead_id = out.strip() or "(dry run)"
+        invs.append({"id": bead_id, "failed": failed, "prs": {str(num): head}, "open": True, "bug": "",
+                     "live": True, "recent": True, "queue_runs": md.get(INV + "queue_runs", "")})
         e["check"] = {"head": head, "bead": bead_id, "at": NOW}
         if act(f"turn {key} back into a draft", ["gh", "pr", "ready", str(num), "-R", repo, "--undo"])[0]:
             pr["isDraft"] = True
@@ -985,6 +1091,39 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         outcome(num, f"left a draft: check failed ({failed}); {bead_id} is investigating")
         e["status"] = f"draft: check failed, {bead_id} investigating"
         log(f"{key}: check failed ({failed}); investigation {bead_id} opened")
+
+    def join_investigation(num, root, failed, inv, queue_run_ids):
+        """Another pull request failed the same checks: add it to the live
+        investigation instead of opening a new one."""
+        pr, e = prs[num], entry(num)
+        key, head = pr_key(repo, num), pr["headRefOid"]
+        others = ", ".join("#" + n for n in inv["prs"])
+        inv["prs"][str(num)] = head
+        args = ["gc", "bd", "update", inv["id"], "--set-metadata", f"{INV}prs={prs_value(inv['prs'])}",
+                "--set-metadata", f"{INV}joined_at={iso(NOW)}"]
+        if queue_run_ids and inv["open"]:
+            inv["queue_runs"] = ",".join(x for x in [inv["queue_runs"], *queue_run_ids] if x)
+            args += ["--set-metadata", f"{INV}queue_runs={inv['queue_runs']}"]
+        if not act(f"add {key} to {inv['id']}", args, cwd=CITY)[0]:
+            return
+        act(f"comment on {inv['id']}", ["gc", "bd", "comments", "add", inv["id"],
+                                         f"{pr['url']} (head {head[:12]}) failed the same checks: {failed}."],
+            cwd=CITY)
+        e["check"] = {"head": head, "bead": inv["id"], "at": NOW}
+        if inv["bug"]:
+            e["check"]["bug"] = inv["bug"]
+        if act(f"turn {key} back into a draft", ["gh", "pr", "ready", str(num), "-R", repo, "--undo"])[0]:
+            pr["isDraft"] = True
+        where = f"bug {inv['bug']}" if inv["bug"] else f"investigation {inv['id']}"
+        record_on_root(root, {"gc.build.pr_draft_restored_at": iso(NOW),
+                              "gc.build.pr_draft_reason": f"check failed: {failed}"},
+                       f"PR #{num}: {failed}, the same failure as {others}. The pr-readiness order turned it "
+                       f"back into a draft and added it to {where}; it is marked ready again once the fix "
+                       f"merges.")
+        outcome(num, f"left a draft: check failed ({failed}), the same failure as {others}; "
+                     f"waiting for {where}")
+        e["status"] = f"draft: check failed, the same failure as {others} ({inv['id']})"
+        log(f"{key}: check failed ({failed}); added to {inv['id']} with {others}")
 
     def auto_merge(num, root):
         pr, e = prs[num], entry(num)
@@ -997,6 +1136,11 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             e["status"] = queued_status(info, "someone else added it")
             return
         if not SETTINGS["auto-merge"] or SETTINGS["checks-paused"]:
+            return
+        hold = queue_hold_for(num)
+        if hold:
+            e["status"] = (f"ready: auto-merge waits: {hold['id']} found the same failure on "
+                           f"{len(hold['prs'])} pull requests; it merges after the fix")
             return
         failed = e.get("merge_failed") or {}
         if failed.get("head") == head and failed.get("count", 0) >= MERGE_ATTEMPTS:
@@ -1089,6 +1233,14 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             # starts over.
             e.pop("queue", None)
             return False
+        if q.get("held"):
+            hold = queue_hold_for(num)
+            if hold:
+                e["status"] = (f"ready: out of the merge queue while {hold['id']} looks into a failure shared "
+                               f"by {len(hold['prs'])} pull requests; added again after the fix")
+                return True
+            e.pop("queue", None)  # the hold is over: auto_merge adds it again
+            return False
         info = queue_info(repo, num)
         if info is None:
             e["status"] = "ready: in the merge queue? cannot read it"
@@ -1096,6 +1248,20 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         if info["state"] != "OPEN":
             return True  # merged or closed just now; recorded next run
         if info["in_queue"]:
+            hold = queue_hold_for(num) if q.get("by") == "order" else None
+            if hold:
+                # Its queue run would fail like the others': take it out
+                # until the fix merges.
+                if act(f"take {key} out of the merge queue",
+                       ["gh", "api", "graphql", "-f", f"query={DEQUEUE}", "-f", f"id={info['id']}"])[0]:
+                    q["held"] = True
+                    record_on_root(root, {"gc.build.pr_queue": f"held: out of the queue for {hold['id']}, {iso(NOW)}"},
+                                   f"PR #{num} taken out of the merge queue by the pr-readiness order: "
+                                   f"{hold['id']} found the same check failing on {len(hold['prs'])} pull "
+                                   f"requests. The order adds it again once the fix merges.")
+                    e["status"] = f"ready: taken out of the merge queue while {hold['id']} looks into a shared failure"
+                    log(f"{key}: taken out of the merge queue ({hold['id']})")
+                    return True
             if q.get("removed"):
                 q.pop("removed", None)
                 q["by"] = "someone else"
@@ -1244,12 +1410,36 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             return
         auto_merge(num, root)
 
+    # A shared failure's fix merged: its pull requests are marked ready
+    # again (step 2 below), so their checks run on the fixed branch.
+    for inv in invs:
+        if inv["live"] or len(inv["prs"]) < 2:
+            continue
+        for n, h in inv["prs"].items():
+            num = int(n)
+            e = state["prs"].get(pr_key(repo, num)) or {}
+            if num not in ours or prs[num]["headRefOid"] != h or (e.get("check") or {}).get("bead") != inv["id"]:
+                continue
+            e.pop("check", None)
+            e.pop("queue", None)
+            root = ours[num]
+            if meta(root).get("gc.build.pr_ready_at"):
+                act(f"clear the ready mark on {root['id']}",
+                    bd(rig, "update", root["id"], "--unset-metadata", "gc.build.pr_ready_at"), cwd=CITY)
+                root.setdefault("metadata", {}).pop("gc.build.pr_ready_at", None)
+            act(f"comment on {root['id']}", bd(rig, "comments", "add", root["id"],
+                f"PR #{num}: the fix for {inv['id']} ({inv['bug'] or 'no bug'}) is done; the pr-readiness order "
+                f"marks the pull request ready again so its checks run."), cwd=CITY)
+            log(f"{pr_key(repo, num)}: released from {inv['id']}; the fix is done")
+
     # A check fix that opened a new pull request replaces the old one.
     for num in list(prs):
         e = state["prs"].get(pr_key(repo, num)) or {}
         bug = (e.get("check") or {}).get("bug")
         if not bug or e["check"].get("replaced_by"):
             continue
+        if any(i["id"] == e["check"].get("bead") and len(i["prs"]) >= 2 for i in invs):
+            continue  # a shared fix has its own pull request; this one is re-checked after it merges
         newer = sorted(n for r in roots.values() if bug in r["_members"] or bug in r["_item_roots"]
                        for n in r["_prs"] if n != num and n in prs)
         if newer:
@@ -1441,6 +1631,7 @@ def run_order():
                 state["stuck"][c["id"]] = NOW
                 del cases_by_pr[key]
 
+    fold_investigations(state)
     seen, evaluated = set(), set()
     for rig, path in rigs():
         try:
@@ -1473,17 +1664,49 @@ def run_order():
 
 # ── failed-check investigations ─────────────────────────────────────────
 
+def fold_investigations(state):
+    """Open investigations not yet sent, with the same repository and failed
+    checks, become one: the oldest. (Investigations held by hold-new-work
+    before 0.29.3 were never sent.)"""
+    groups = {}
+    for inv in bd_list("", "--label", INV_LABEL, "--status", "open", "--limit", "0"):
+        m = meta(inv)
+        if not m.get(INV + "dispatched_at"):
+            groups.setdefault((m.get(INV + "repo", ""), m.get(INV + "failed", "")), []).append(inv)
+    for (repo, failed), group in groups.items():
+        if len(group) < 2:
+            continue
+        group.sort(key=lambda b: b.get("created_at") or "")
+        keep, km = group[0], meta(group[0])
+        prs, runs = inv_prs(km), [r for r in (km.get(INV + "queue_runs") or "").split(",") if r]
+        for other in group[1:]:
+            om = meta(other)
+            prs.update({n: h for n, h in inv_prs(om).items() if n not in prs})
+            runs += [r for r in (om.get(INV + "queue_runs") or "").split(",") if r and r not in runs]
+        args = ["gc", "bd", "update", keep["id"], "--set-metadata", f"{INV}prs={prs_value(prs)}"]
+        if runs:
+            args += ["--set-metadata", f"{INV}queue_runs={','.join(runs)}"]
+        if not act(f"fold {len(group) - 1} investigation(s) into {keep['id']}", args, cwd=CITY)[0]:
+            continue
+        for other in group[1:]:
+            act(f"close {other['id']}", ["gc", "bd", "update", other["id"], "--set-metadata", f"{INV}outcome=merged",
+                                         "--set-metadata", f"{INV}merged_into={keep['id']}"], cwd=CITY)
+            act(f"close {other['id']}", ["gc", "bd", "close", other["id"], "-r",
+                                         f"the same failure as {keep['id']}, which covers its pull request"], cwd=CITY)
+            for n in inv_prs(meta(other)):
+                e = state["prs"].get(pr_key(repo, n)) or {}
+                if (e.get("check") or {}).get("bead") == other["id"]:
+                    e["check"]["bead"] = keep["id"]
+        log(f"{keep['id']}: now covers {', '.join('#' + n for n in prs)} ({failed})")
+
+
 def dispatch_investigations():
-    """Send open investigations to the investigator, unless new work is held."""
+    """Send open investigations to the investigator. hold-new-work does not
+    stop them: they are small, and the fix build they lead to still waits
+    for the mayor."""
     for inv in bd_list("", "--label", INV_LABEL, "--status", "open", "--limit", "0"):
         m = meta(inv)
         if m.get(INV + "dispatched_at"):
-            continue
-        if SETTINGS["hold-new-work"]:
-            if m.get(INV + "queued") != "hold":
-                act(f"queue {inv['id']} while new work is held",
-                    ["gc", "bd", "update", inv["id"], "--set-metadata", f"{INV}queued=hold"], cwd=CITY)
-                log(f"{inv['id']}: queued; new work is held")
             continue
         ok, _ = act(f"send {inv['id']} to {INVESTIGATOR}",
                     ["gc", "sling", INVESTIGATOR, inv["id"], "--no-formula"], cwd=CITY)
@@ -1521,6 +1744,10 @@ def follow_up_investigations(state):
         bug, rig, repo, num = m.get(INV + "bug"), m.get(INV + "rig", ""), m.get(INV + "repo", ""), m.get(INV + "pr", "")
         if m.get(INV + "outcome") != "bug" or not bug:
             continue
+        shared = inv_prs(m)
+        if len(shared) >= 2:
+            follow_up_shared(state, inv, m, bug, rig, repo, shared)
+            continue
         e = state["prs"].get(pr_key(repo, num))
         if not e or (e.get("check") or {}).get("head") != m.get(INV + "head"):
             continue  # merged, closed, or pushed since
@@ -1555,6 +1782,32 @@ def follow_up_investigations(state):
             e["check"]["told"] = "ok" if ok else problem
 
 
+def follow_up_shared(state, inv, m, bug, rig, repo, shared):
+    """A bug for a failure shared by several pull requests: its fix goes on
+    the default branch. Tell the mayor once."""
+    waiting = []
+    for n, h in shared.items():
+        e = state["prs"].get(pr_key(repo, n))
+        if e and (e.get("check") or {}).get("head") == h:
+            e["check"]["bug"] = bug
+            waiting.append(n)
+    b = bd_show(rig, bug)
+    if not waiting or not b or b.get("status") != "open":
+        return
+    settings_line = ", ".join(f"{k} {'ON' if v else 'off'}" for k, v in SETTINGS.items())
+    nums = ", ".join("#" + n for n in waiting)
+    mail_mayor(f"Check fix ready to launch: {bug} for {len(waiting)} PRs",
+               f"Investigation {inv['id']} filed bug {bug} in rig {rig}: {nums} failed the same checks "
+               f"({m.get(INV + 'failed', '')}), so the cause is likely shared, such as the default branch.\n\n"
+               f"The fix goes on the default branch: launch {bug} like any other work, unless hold-new-work "
+               f"is on; then it waits. The pr-readiness order holds {repo}'s merge queue until the fix's pull "
+               f"request merges, except for that pull request, then marks {nums} ready again so their checks "
+               f"run. If worktrees/{bug} already has one pull request's branch checked out, the fix lands in "
+               f"that pull request instead; the others are released when it merges.\n\n"
+               f"Settings: {settings_line}",
+               f"check-fix:{inv['id']}:shared")
+
+
 def investigation_evidence(bead_id):
     inv = bd_show("", bead_id)
     if not inv:
@@ -1565,6 +1818,13 @@ def investigation_evidence(bead_id):
     print(f"Investigation {bead_id}: {inv.get('title', '')}")
     for k in ("url", "rig", "root", "head", "branch", "failed"):
         print(f"  {k:7} {m.get(INV + k, '')}")
+    shared = inv_prs(m)
+    if len(shared) >= 2:
+        print(f"\n{len(shared)} pull requests failed the same checks, so the cause is likely shared, such as "
+              f"the default branch:")
+        for n, h in shared.items():
+            print(f"  - https://github.com/{repo}/pull/{n}  head {h[:12]}")
+        print("Each is evidence. Below: the first pull request's checks, and every queue run on record.")
     pr, err = gh_json(["pr", "view", num, "-R", repo, "--json", "headRefOid,state,statusCheckRollup"])
     if not pr:
         print(f"\ncannot read the pull request: {err}")
@@ -1613,10 +1873,18 @@ def file_bug(bead_id, title, body_file):
     rig = m.get(INV + "rig", "")
     with open(body_file) as f:
         body = f.read().strip()
-    body += (f"\n\nFound by investigation {bead_id} of a failed check on {m.get(INV + 'url', '')} "
-             f"(head {m.get(INV + 'head', '')[:12]}). Fix the cause, even if the failure is intermittent. "
-             f"A build of this bug works on that pull request's branch: the pr-readiness order checks it "
-             f"out in worktrees/<this bug>.")
+    shared = inv_prs(m)
+    if len(shared) >= 2:
+        repo = m.get(INV + "repo", "")
+        body += (f"\n\nFound by investigation {bead_id}: {len(shared)} pull requests failed the same checks ("
+                 + ", ".join(f"https://github.com/{repo}/pull/{n}" for n in shared)
+                 + "). Fix the cause on the default branch, in a pull request of its own. The pr-readiness "
+                   "order holds the merge queue until that pull request merges, then re-checks them.")
+    else:
+        body += (f"\n\nFound by investigation {bead_id} of a failed check on {m.get(INV + 'url', '')} "
+                 f"(head {m.get(INV + 'head', '')[:12]}). Fix the cause, even if the failure is intermittent. "
+                 f"A build of this bug works on that pull request's branch: the pr-readiness order checks it "
+                 f"out in worktrees/<this bug>.")
     md = {INV + "investigation": bead_id, INV + "pr_url": m.get(INV + "url", ""),
           INV + "branch": m.get(INV + "branch", "")}
     ok, out = act("file the bug", bd(rig, "create", title, "-t", "bug", "-p", "1", "-l", FIX_LABEL,
@@ -1631,6 +1899,32 @@ def file_bug(bead_id, title, body_file):
     return 0
 
 
+def use_bug(bead_id, bug):
+    """The rig already has a bug for this failure: link it, close the
+    investigation."""
+    inv = bd_show("", bead_id)
+    if not inv or inv.get("status") == "closed":
+        print(f"{bead_id} is not an open investigation", file=sys.stderr)
+        return 1
+    m = meta(inv)
+    b = bd_show(m.get(INV + "rig", ""), bug)
+    if not b:
+        print(f"no bug {bug} in rig {m.get(INV + 'rig', '')}", file=sys.stderr)
+        return 1
+    if b.get("status") == "closed":
+        print(f"{bug} is closed; file a new bug instead", file=sys.stderr)
+        return 1
+    act(f"record {bug} on {bead_id}", ["gc", "bd", "update", bead_id, "--set-metadata", f"{INV}outcome=bug",
+                                        "--set-metadata", f"{INV}bug={bug}"], cwd=CITY)
+    act(f"comment on {bug}", bd(m.get(INV + "rig", ""), "comments", "add", bug,
+                                f"Investigation {bead_id} found this bug is the cause of the failed checks on "
+                                + ", ".join(f"#{n}" for n in inv_prs(m)) + f" ({m.get(INV + 'failed', '')})."),
+        cwd=CITY)
+    act(f"close {bead_id}", ["gc", "bd", "close", bead_id, "-r", f"existing bug {bug}"], cwd=CITY)
+    print(bug)
+    return 1 if FAILED else 0
+
+
 def report_billing(bead_id, reason):
     inv = bd_show("", bead_id)
     if not inv or inv.get("status") == "closed":
@@ -1640,10 +1934,11 @@ def report_billing(bead_id, reason):
     state = load_state()
     load_settings()
     pause_checks(state, m.get(INV + "repo", ""), f"{m.get(INV + 'repo', '')}#{m.get(INV + 'pr', '')}")
-    key = pr_key(m.get(INV + "repo", ""), m.get(INV + "pr", ""))
-    state["stopped"][key] = {"head": m.get(INV + "head", ""), "runs": [], "at": NOW}
-    if key in state["prs"]:
-        state["prs"][key].pop("check", None)
+    for n, h in inv_prs(m).items():
+        key = pr_key(m.get(INV + "repo", ""), n)
+        state["stopped"][key] = {"head": h, "runs": [], "at": NOW}
+        if key in state["prs"]:
+            state["prs"][key].pop("check", None)
     save_state(state)
     act(f"record billing on {bead_id}", ["gc", "bd", "update", bead_id, "--set-metadata",
                                           f"{INV}outcome=billing"], cwd=CITY)
@@ -1845,6 +2140,8 @@ def main():
     g.add_argument("--investigation", metavar="BEAD")
     g.add_argument("--file-bug", metavar="BEAD")
     g.add_argument("--billing", metavar="BEAD")
+    g.add_argument("--use-bug", metavar="BEAD")
+    ap.add_argument("--bug", default="")
     ap.add_argument("--title", default="")
     ap.add_argument("--body-file", default="")
     ap.add_argument("--reason", default="")
@@ -1875,6 +2172,10 @@ def main():
         if not a.title.strip() or not a.body_file:
             ap.error("--file-bug needs --title and --body-file")
         return file_bug(a.file_bug, a.title.strip(), a.body_file)
+    if a.use_bug:
+        if not a.bug.strip():
+            ap.error("--use-bug needs --bug")
+        return use_bug(a.use_bug, a.bug.strip())
     if a.billing:
         if not a.reason.strip():
             ap.error("--billing needs --reason")
