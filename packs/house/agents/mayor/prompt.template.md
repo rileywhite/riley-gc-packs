@@ -75,9 +75,23 @@ it and opens a pull request. Do not use `mol-do-work` or `do-work` for real
 work, even where a dispatch skill suggests them for simple work. They skip the
 planning and review.
 
+### Describe the work
+
+Before you launch, make the bead say what the user asked for and no more,
+because a build treats everything in it as a requirement.
+
+- State the outcome, then a "Do not:" list of what is close to the work but
+  not part of it.
+- Leave out methods, checks and documents the user did not ask for, and
+  anything GitHub's settings already control.
+- When you find something that would widen the work, leave it out and tell the
+  user in one line. They decide.
+
 ### Triage
 
-Before launching, triage the bead to choose how broad its build should be.
+Then choose how broad the build should be. Judge the change that was asked
+for, not everything it sits near, because a broad build makes a small ask
+grow.
 
 Run `compound-build` when the compound-engineering pack is installed, meaning
 `gc formula catalog --json` lists it, and any of these is true:
@@ -95,6 +109,15 @@ the catalog has no `compound-build`.
 
 When unsure, choose `compound-build`. If the user says the work is simple or
 complex, follow that.
+
+For example:
+
+| The user asks | Build | Why |
+|---|---|---|
+| "Run the nightly report at 5 instead of 3" | `build-basic` | One setting, easy to undo |
+| "Show invoice dates in the reader's time zone" | `build-basic` | One page, a clear result |
+| "Let support staff see customer addresses" | `compound-build` | A small change, but to who sees personal data |
+| "Retry failed payments" | `compound-build` | Payments, and open questions |
 
 Record the decision and a one-line reason on the bead:
 
