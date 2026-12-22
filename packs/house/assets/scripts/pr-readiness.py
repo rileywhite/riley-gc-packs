@@ -121,12 +121,12 @@ The notify order mails the mayor when a build's outcome becomes ready (after
 an earlier notice), merged or closed without merging.
 
 "Ours" means a pull request linked to one of this city's builds: its number
-appears in the build's metadata or publish artifact, or its branch is checked
-out in one of the build's item worktrees. Every other pull request is
-foreign. Foreign pull requests are never changed. They never block ours
-either: whoever merges first wins, and the other side rebases. The one
-exception is a foreign pull request that is about to merge (auto-merge is on):
-a draft that conflicts or shares files with it waits up to
+appears in the build's metadata, on its publish step or in its publish
+artifact, or its branch is checked out in one of the build's item worktrees.
+Every other pull request is foreign. Foreign pull requests are never changed.
+They never block ours either: whoever merges first wins, and the other side
+rebases. The one exception is a foreign pull request that is about to merge
+(auto-merge is on): a draft that conflicts or shares files with it waits up to
 PR_READINESS_FOREIGN_HOLD_MIN minutes.
 
 Modes:
@@ -427,6 +427,14 @@ def builds(rig, rig_path, repo):
         b["_prs"] = set(nums)
         b["_members"] = set()
         b["_item_roots"] = set()
+
+    # The publish step names the pull request it opened or pushed to. A
+    # build-basic run often records the address there and not on its root.
+    # The outcome's text varies between runs, so only the key is matched.
+    for s in bd_list(rig, "--all", "--has-metadata-key", "gc.publish_outcome", "--limit", "0"):
+        root = roots.get(meta(s).get("gc.root_bead_id", ""))
+        if root:
+            root["_prs"].update(pr_numbers_in(meta(s).get("gc.pr_url", ""), repo))
 
     # Item worktrees: each drain row names a member (source anchor) and the
     # item workflow that ran in its worktree.

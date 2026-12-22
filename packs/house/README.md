@@ -26,15 +26,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.30.2"
+   version = "0.30.3"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.30.2"
+   version = "0.30.3"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.30.2"
+   version = "0.30.3"
    ```
 
 2. Run `gc import install`.
@@ -451,9 +451,10 @@ Every two minutes, for each rig whose `origin` is on GitHub, the order looks
 at the open pull requests against the default branch.
 
 A pull request is **ours** when it belongs to one of this city's builds: its
-number appears in the build's metadata or publish artifact, or its branch is
-checked out in one of the build's item worktrees. Every other pull request is
-**foreign**. The order never changes a foreign pull request.
+number appears in the build's metadata, on its publish step or in its publish
+artifact, or its branch is checked out in one of the build's item worktrees.
+Every other pull request is **foreign**. The order never changes a foreign pull
+request.
 
 | Situation | What the order does |
 |---|---|

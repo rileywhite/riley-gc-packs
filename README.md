@@ -26,20 +26,20 @@ these exact names.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.30.2"
+   version = "0.30.3"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.30.2"
+   version = "0.30.3"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.30.2"
+   version = "0.30.3"
 
    # optional
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.30.2"
+   version = "0.30.3"
    ```
 
 2. Run `gc import install`.
