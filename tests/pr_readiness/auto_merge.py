@@ -1,0 +1,30 @@
+"""Auto-merge without a merge queue: wait for the required check's new run,
+and try again after GitHub refuses."""
+from scenario import *
+
+A, = pr_numbers(1)
+head = branch(A)
+root = build(A, head)
+setting("auto-merge", "on")
+github(pull(A, head, draft=True, checks=[job("Merge gate", "SKIPPED", run=1)], required=[["Merge gate", "skipping"]]))
+
+s = step("1. a finished draft")
+equal("it is marked ready", is_draft(A), False)
+update(A, github_says="BLOCKED")
+s = step("2. the new run has not created the Merge gate job yet")
+quiet(s, "it does not merge")
+update(A, github_says="CLEAN")
+s = step("3. GitHub says CLEAN, but the only result is the draft's skipped one")
+quiet(s, "it does not merge on a skipped required check")
+update(A, required=[["Merge gate", "pass"]], statusCheckRollup=[job("Merge gate", "SUCCESS", run=2)], refuse=True)
+s = step("4. the check passed; GitHub refuses the merge")
+check("it tried to merge", s.did(f"pr merge {A}"), s.changes)
+check("the mayor hears that the checks passed", s.mailed("Checks passed", f"#{A}"), s.mail)
+s = step("5. still refused")
+check("it tries again", s.did(f"pr merge {A}"), s.changes)
+equal("the pull request is still open", world()["prs"][str(A)]["state"], "OPEN")
+update(A, refuse=False)
+step("6. GitHub accepts")
+equal("it is merged", world()["prs"][str(A)]["state"], "MERGED")
+check("the merge is recorded on the root", meta(root, "pr_auto_merged_at"), "no gc.build.pr_auto_merged_at")
+end()

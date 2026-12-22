@@ -34,7 +34,7 @@ ISO 24495-1: READMEs, prompts and template fragments, comments in
 
 1. Branch from `main`.
 2. Make the change, with its README update in the same commit.
-3. Test it (see below).
+3. Test it (see [Test](#test)).
 4. If it changes behavior, set the new version (see [Versions](#versions)).
 5. Open a pull request, and squash merge it. If it set a new version, tag
    and release it (see [Release](#release)).
@@ -72,7 +72,8 @@ pull request that mixes behavior and documentation counts as a behavior
 change.
 
 **A merge that changes documentation only gets no new version**, and no tag or
-release. That covers READMEs, this guide, ERRATA.md and comments.
+release. That covers READMEs, this guide, ERRATA.md and comments. The same
+goes for a merge that changes only `tests/`.
 
 Pick the part of the version to raise:
 
@@ -112,12 +113,23 @@ of the root README and each pack README.
 
 ### Test
 
+**A change to behavior adds or updates a test scenario, and all scenarios
+pass before it merges.** Run them with `tests/run.py`, and say in the pull
+request that they passed. No GitHub check runs them for you.
+[tests/README.md](tests/README.md) explains how to write one.
+
+- **Base stand-ins on real output.** Copy the records and answers a scenario
+  uses from what the real `gc` and `gh` produce.
+- **When a scenario cannot cover the change,** such as a prompt or a model,
+  say in the pull request how you checked it instead.
+- **A documentation-only change needs no tests.**
+
+Also:
+
 - Run `gc lint` on each pack you changed.
 - Install the packs into a scratch city that imports them by local path, run
   `gc import install`, and check the result with `gc config show`, for
   example that an agent has the fragment or setting you added.
-- Test a script against stand-in `gc` and `gh` commands that reject what the
-  real ones reject, not ones that accept anything.
 - Do not run `gc status` in a stopped city: it starts that city's Dolt
   server. Use `ps` and `gc cities` instead.
 
