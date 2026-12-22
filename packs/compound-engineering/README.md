@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.30.1"
+   version = "0.30.2"
    ```
 
 2. Run `gc import install`.

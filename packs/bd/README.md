@@ -16,7 +16,7 @@ Add this to your city's `pack.toml`, next to `gc` and `house`, then run
 ```toml
 [imports.bd]
 source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-version = "0.30.1"
+version = "0.30.2"
 ```
 
 - **Use the import name `bd`.** It is the name `gc init` writes for the
