@@ -67,5 +67,6 @@ All four packs share one version number. To upgrade, set every import's
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): where a change belongs, writing in plain
   language, versions, testing and releasing.
+- [tests/README.md](tests/README.md): the test scenarios, and how to run them.
 - [ERRATA.md](ERRATA.md): the workarounds these packs carry for defects in
   Gas City, upstream gascity-packs and Claude Code, and when each can go.

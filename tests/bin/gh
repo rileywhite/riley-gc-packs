@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""A strict stand-in for gh, for the test scenarios.
+
+It answers from world.json, next to this file, and applies the changes the
+real gh would make. It knows only the commands and JSON fields the scripts
+use. Anything else is refused and logged as REFUSED, which fails the
+scenario: add a command here only after checking what the real gh prints and
+which exit code it returns.
+"""
+import datetime, json, os, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORLD = os.path.join(HERE, "world.json")
+with open(WORLD) as f:
+    w = json.load(f)
+a = sys.argv[1:]
+FIELDS = {"number", "isDraft", "headRefName", "headRefOid", "url", "autoMergeRequest", "isCrossRepository", "title",
+          "statusCheckRollup", "mergeable", "mergeStateStatus"}
+
+
+def log(line):
+    with open(WORLD + ".log", "a") as f:
+        f.write(line + "\n")
+
+
+def save():
+    with open(WORLD, "w") as f:
+        json.dump(w, f, indent=1)
+
+
+def reply(data):
+    print(json.dumps(data))
+    sys.exit(0)
+
+
+def refuse(why):
+    log(f"REFUSED {why}: {' '.join(' '.join(a).split())[:300]}")
+    sys.exit(f"stand-in gh refuses: {why}")
+
+
+def arg(flag):
+    return a[a.index(flag) + 1] if flag in a else None
+
+
+def pr(n):
+    return w["prs"].get(str(n)) or sys.exit(f"no pull requests found for {n}")
+
+
+def fields(known):
+    asked = set((arg("--json") or "").split(","))
+    if asked - known:
+        refuse(f"unknown JSON field {sorted(asked - known)}")
+    return asked
+
+
+def merge_state(p):
+    """mergeStateStatus, by GitHub's rules: a branch that requires a merge
+    queue reports BLOCKED for every pull request, and an unfinished or failed
+    check that is not required gives UNSTABLE. A skipped check counts as
+    passed. github_says overrides it."""
+    if p.get("github_says"):
+        return p["github_says"]
+    if p["isDraft"]:
+        return "DRAFT"
+    if p["mergeable"] == "CONFLICTING":
+        return "DIRTY"
+    if w.get("queue") or {r[1] for r in p.get("required") or []} & {"pending", "fail", "cancel"}:
+        return "BLOCKED"
+    done = all(c.get("conclusion") in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in p["statusCheckRollup"])
+    return "CLEAN" if done else "UNSTABLE"
+
+
+def shown(p, names):
+    return {k: merge_state(p) if k == "mergeStateStatus" else p.get(k) for k in names}
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def rebase(p):
+    """Rebase the pull request's branch onto main in the bare origin."""
+    with tempfile.TemporaryDirectory() as t:
+        def git(*c):
+            return subprocess.run(["git", "-C", t, "-c", "user.name=github", "-c", "user.email=github@example.com", *c],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run(["git", "clone", "-q", os.path.join(os.path.dirname(HERE), "origin.git"), t], check=True, capture_output=True)
+        git("fetch", "-q", "origin", f"refs/pull/{p['number']}/head")
+        git("checkout", "-q", "FETCH_HEAD")
+        git("rebase", "-q", "origin/main")
+        git("push", "-q", "-f", "origin", f"HEAD:refs/pull/{p['number']}/head", f"HEAD:refs/heads/{p['headRefName']}")
+        return git("rev-parse", "HEAD")
+
+
+def graphql():
+    f = dict(x.split("=", 1) for x in a[2:] if "=" in x and not x.startswith("-"))
+    q = f.get("query", "")
+    if q.startswith("query(") and "mergeQueueEntry" in q:
+        log(f"query merge state {f['number']}")
+        if f"{f['owner']}/{f['name']}" != w["repo"]:
+            refuse("wrong repository")
+        p = pr(f["number"])
+        reply({"data": {"repository": {"pullRequest": {
+            "id": f"PR_{p['number']}", "state": p["state"], "headRefOid": p["headRefOid"],
+            "isMergeQueueEnabled": w.get("queue", False), "isInMergeQueue": bool(p.get("inQueue")),
+            "mergeQueueEntry": {"state": "AWAITING_CHECKS", "position": 1} if p.get("inQueue") else None,
+            "timelineItems": {"nodes": p.get("events", [])}}}}})
+    name = next((m for m in ("enqueuePullRequest", "dequeuePullRequest", "updatePullRequestBranch") if m in q), None)
+    if not q.startswith("mutation(") or not name:
+        refuse("unknown GraphQL")
+    p = pr(f["id"].split("_")[1])
+    log(f"{name} {p['number']}")
+    if name == "dequeuePullRequest":
+        if not p.get("inQueue"):
+            sys.exit("GraphQL: not in the queue")
+        p["inQueue"] = False
+        p.setdefault("events", []).append({"__typename": "RemovedFromMergeQueueEvent", "createdAt": now(), "reason": "Dequeued manually"})
+        save()
+        reply({"data": {name: {"mergeQueueEntry": {"state": "UNMERGEABLE"}}}})
+    if "expectedHeadOid: $head" not in q:
+        refuse("the mutation must name the expected head")
+    if f["head"] != p["headRefOid"]:
+        sys.exit("GraphQL: head moved")
+    if name == "enqueuePullRequest":
+        if p.get("refuse"):
+            sys.exit("GraphQL: refused")
+        p["inQueue"] = True
+        p.setdefault("events", []).append({"__typename": "AddedToMergeQueueEvent", "createdAt": now()})
+        save()
+        reply({"data": {name: {"mergeQueueEntry": {"state": "QUEUED", "position": 1}}}})
+    if "updateMethod: REBASE" not in q:
+        refuse("the branch must be rebased, not merged")
+    if p.get("rebaseConflict"):
+        sys.exit("GraphQL: merge conflict between base and head")
+    # A draft's new push starts a run whose jobs are skipped.
+    p.update(headRefOid=rebase(p), statusCheckRollup=[], required=[["Merge gate", "skipping", 1]])
+    save()
+    reply({"data": {name: {"pullRequest": {"headRefOid": p["headRefOid"]}}}})
+
+
+if a[:2] == ["api", "graphql"]:
+    graphql()
+log(" ".join(a))
+if a[:2] == ["repo", "view"] and arg("--json") == "defaultBranchRef":
+    reply({"defaultBranchRef": {"name": "main"}})
+if a[:1] == ["api"] and len(a) > 1:
+    path = a[1].split("/")
+    if path[:3] != ["repos", *w["repo"].split("/")]:
+        refuse("wrong repository")
+    if path[3:4] == ["check-runs"] and path[5:] == ["annotations"]:
+        reply([{"message": m} for m in w["annotations"].get(path[4], [])])
+    if path[3:5] == ["actions", "runs"] and path[6:] == ["jobs"]:
+        reply({"jobs": w.get("run_jobs", {}).get(path[5], [])})
+    refuse("unknown API path")
+if arg("-R") != w["repo"]:
+    refuse("wrong repository")
+if a[:2] == ["pr", "list"]:
+    f = fields(FIELDS)
+    reply([shown(p, f) for p in w["prs"].values() if p["state"] == "OPEN"])
+if a[:2] == ["pr", "view"]:
+    f = fields(FIELDS | {"state", "mergedAt"})
+    reply(shown(pr(a[2]), f))
+if a[:2] == ["pr", "ready"]:
+    p = pr(a[2])
+    p["isDraft"] = "--undo" in a
+    save()
+    sys.exit(0)
+if a[:2] == ["pr", "checks"] and "--required" in a:
+    p = pr(a[2])
+    rows = p.get("required") or []
+    if not rows:
+        sys.exit(f"no required checks reported on the '{p['headRefName']}' branch")
+    for name, result, *run in rows:
+        print(f"{name}\t{result}\t1s\thttps://github.com/{w['repo']}/actions/runs/{run[0] if run else 0}/job/1\t")
+    results = {r[1] for r in rows}
+    sys.exit(1 if results & {"fail", "cancel"} else 8 if "pending" in results else 0)
+if a[:2] == ["pr", "merge"]:
+    p = pr(a[2])
+    if "--squash" not in a:
+        refuse("a merge must squash")
+    if arg("--match-head-commit") != p["headRefOid"]:
+        sys.exit("head moved")
+    if p["mergeable"] != "MERGEABLE":
+        sys.exit("not mergeable")
+    if p.get("refuse"):
+        sys.exit('GraphQL: Repository rule violations found\nRequired status check "Merge gate" is expected.')
+    p.update(state="MERGED", mergedAt=now())
+    save()
+    sys.exit(0)
+if a[:2] == ["pr", "close"]:
+    if not arg("--comment"):
+        refuse("closing needs a comment")
+    pr(a[2])["state"] = "CLOSED"
+    save()
+    sys.exit(0)
+if a[:2] == ["run", "list"] and arg("--event") == "merge_group":
+    fields({"databaseId", "headBranch", "status", "conclusion", "createdAt", "url", "workflowName"})
+    reply(w.get("queue_runs", []))
+if a[:2] == ["run", "list"]:
+    fields({"databaseId"})
+    reply([{"databaseId": int(i)} for i, s in w["runs"].items() if s == arg("--status")])
+if a[:2] == ["run", "cancel"]:
+    w["runs"][a[2]] = "cancelled"
+    save()
+    sys.exit(0)
+if a[:2] == ["run", "rerun"]:
+    if w["runs"].get(a[2]) in ("queued", "in_progress"):
+        sys.exit(f"run {a[2]} cannot be rerun; it is already running")
+    if a[2] in w["runs"]:
+        w["runs"][a[2]] = "queued"
+    save()
+    sys.exit(0)
+if a[:2] == ["run", "view"]:
+    fields({"event", "status", "conclusion"})
+    s = w["runs"].get(a[2]) or sys.exit("run not found")
+    stopped = s == "cancelled"
+    reply({"event": "pull_request", "status": "completed" if stopped else s, "conclusion": "cancelled" if stopped else None})
+refuse("unknown command")
