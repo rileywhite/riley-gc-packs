@@ -83,7 +83,7 @@ repository's merge queue: it takes the pull requests it added out of the
 queue and adds none, except the fix's own pull request, so the queue stops
 re-running a check that fails anyway. A shared fix goes on the default
 branch, not on one pull request's branch. When the fix's pull request
-merges (or the bug is closed without a build), the order releases the
+merges (or the bug is closed and has no build), the order releases the
 hold, and marks the shared pull requests ready again so their checks run.
 
 A merge queue runs its checks on a temporary commit (branch
@@ -434,6 +434,31 @@ def builds(rig, rig_path, repo):
             if row.get("item_root_id"):
                 root["_item_roots"].add(row["item_root_id"])
     return roots
+
+
+# (rig, bug) pairs whose fix has a build, as evaluate_rig found them this run.
+FIX_BUILT = set()
+
+
+def fix_builds(rig, roots, bug):
+    """The builds of a bug: those whose input convoy tracks it. A build works
+    on beads it creates from the bug, so its drain rows usually name those,
+    not the bug; a build that ran the bug itself matches by its rows. None
+    when it cannot be read (say, the bug was deleted)."""
+    cmd = bd(rig, "dep", "list", bug, "--direction=up", "--json")
+    rc, out, err = run(cmd, cwd=CITY)
+    data = parse_json(out, None) if rc == 0 else None
+    if data is None:
+        log(f"{bug}: cannot read what tracks it; treating it as not fixed: {(err or out).strip()[-300:]}")
+        return None
+    convoys = {d.get("id") for d in as_list(data)
+               if d.get("dependency_type") == "tracks" and d.get("issue_type") == "convoy"}
+    found = [r for r in roots.values()
+             if {meta(r).get("gc.var.convoy_id"), meta(r).get("gc.input_convoy_id")} & convoys
+             or bug in r["_members"] or bug in r["_item_roots"]]
+    if found:
+        FIX_BUILT.add((rig, bug))
+    return found
 
 
 def worktree_branches(rig_path):
@@ -942,19 +967,26 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
     if not ours:
         return
 
-    def fix_roots(bug):
-        return [r for r in roots.values() if bug in r["_members"] or bug in r["_item_roots"]]
+    fix_cache = {}
 
-    def fix_done(bug):
-        """True when the bug's fix merged, its build's pull request was
-        closed, or the bug was closed without a build."""
+    def fix_roots(bug):
+        if bug not in fix_cache:
+            fix_cache[bug] = fix_builds(rig, roots, bug)
+        return fix_cache[bug]
+
+    def fix_done(bug, since):
+        """True when a build of the bug merged after the investigation opened
+        (the bug itself can stay open until someone closes it), or the bug
+        was closed and no build of it is running or has an open pull request."""
+        built = fix_roots(bug)
+        if built is None:
+            return False
+        if any((meta(r).get("gc.build.pr_merged_at") or "") > since for r in built):
+            return True
         b = bd_show(rig, bug)
         if not b or b.get("status") != "closed":
             return False
-        built = fix_roots(bug)
-        return not built or any(meta(r).get("gc.build.pr_merged_at")
-                                or meta(r).get("gc.build.pr_readiness") == "closed without merging"
-                                for r in built)
+        return not any(r.get("status") != "closed" or r["_prs"] & set(prs) for r in built)
 
     # This repository's investigations. Live: open, or the bug it filed is
     # not fixed yet; a new failure of the same checks joins a live one.
@@ -965,7 +997,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             continue
         open_ = inv.get("status") != "closed"
         bug = m.get(INV + "bug", "") if m.get(INV + "outcome") == "bug" else ""
-        live = open_ or (bool(bug) and not fix_done(bug))
+        live = open_ or (bool(bug) and not fix_done(bug, inv.get("created_at") or ""))
         last = max(inv.get("created_at") or "", m.get(INV + "joined_at") or "")
         invs.append({"id": inv["id"], "failed": m.get(INV + "failed", ""), "prs": inv_prs(m),
                      "open": open_, "bug": bug, "live": live, "queue_runs": m.get(INV + "queue_runs", ""),
@@ -977,7 +1009,7 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         return next((i for i in invs if i["live"] and len(i["prs"]) >= 2), None)
 
     def is_fix_of(num, bug):
-        built = fix_roots(bug) if bug else []
+        built = (fix_roots(bug) if bug else None) or []
         return ours.get(num) in built or any(num in r["_prs"] for r in built)
 
     def queue_hold_for(num):
@@ -1410,10 +1442,11 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             return
         auto_merge(num, root)
 
-    # A shared failure's fix merged: its pull requests are marked ready
-    # again (step 2 below), so their checks run on the fixed branch.
+    # The fix is done, and these pull requests are still open on the head that
+    # failed: they are marked ready again (step 2 below), so their checks run
+    # on the fixed branch.
     for inv in invs:
-        if inv["live"] or len(inv["prs"]) < 2:
+        if inv["live"] or not inv["bug"]:
             continue
         for n, h in inv["prs"].items():
             num = int(n)
@@ -1432,7 +1465,14 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
                 f"marks the pull request ready again so its checks run."), cwd=CITY)
             log(f"{pr_key(repo, num)}: released from {inv['id']}; the fix is done")
 
-    # A check fix that opened a new pull request replaces the old one.
+    def contains(new, old):
+        """True when pull request new has pull request old's commits."""
+        return all(ensure_commit(rig_path, prs[n]["headRefOid"], f"refs/pull/{n}/head") for n in (new, old)) \
+            and git(rig_path, "merge-base", "--is-ancestor", prs[old]["headRefOid"], prs[new]["headRefOid"])[0] == 0
+
+    # A check fix that opened a new pull request replaces the old one, but
+    # only when it has the old one's commits. One built from the default
+    # branch does not: closing the old one would lose its work.
     for num in list(prs):
         e = state["prs"].get(pr_key(repo, num)) or {}
         bug = (e.get("check") or {}).get("bug")
@@ -1440,8 +1480,8 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             continue
         if any(i["id"] == e["check"].get("bead") and len(i["prs"]) >= 2 for i in invs):
             continue  # a shared fix has its own pull request; this one is re-checked after it merges
-        newer = sorted(n for r in roots.values() if bug in r["_members"] or bug in r["_item_roots"]
-                       for n in r["_prs"] if n != num and n in prs)
+        newer = sorted(n for r in fix_roots(bug) or [] for n in r["_prs"]
+                       if n != num and n in prs and contains(n, num))
         if newer:
             ok, _ = act(f"close {pr_key(repo, num)}, replaced by #{newer[-1]}",
                         ["gh", "pr", "close", str(num), "-R", repo, "--comment",
@@ -1753,7 +1793,7 @@ def follow_up_investigations(state):
             continue  # merged, closed, or pushed since
         e["check"]["bug"] = bug
         b = bd_show(rig, bug)
-        if not b or b.get("status") != "open" or e["check"].get("replaced_by"):
+        if (rig, bug) in FIX_BUILT or not b or b.get("status") != "open" or e["check"].get("replaced_by"):
             continue  # being built, done, or replaced
         rig_path = rig_path_of(rig)
         if not rig_path:
@@ -1792,7 +1832,7 @@ def follow_up_shared(state, inv, m, bug, rig, repo, shared):
             e["check"]["bug"] = bug
             waiting.append(n)
     b = bd_show(rig, bug)
-    if not waiting or not b or b.get("status") != "open":
+    if not waiting or (rig, bug) in FIX_BUILT or not b or b.get("status") != "open":
         return
     settings_line = ", ".join(f"{k} {'ON' if v else 'off'}" for k, v in SETTINGS.items())
     nums = ", ".join("#" + n for n in waiting)
