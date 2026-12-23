@@ -27,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.31.0"
+   version = "0.32.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.31.0"
+   version = "0.32.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.31.0"
+   version = "0.32.0"
    ```
 
 2. Run `gc import install`.
@@ -242,8 +242,11 @@ runs a full build: the build plans the work, does it, reviews it and opens a
 pull request. The mayor never uses `do-work` for real work, because
 `do-work` skips planning and review.
 
-Before it launches a build, the mayor triages the bead to choose how broad
-the build should be:
+Before it launches a build, the mayor makes the bead say what you asked for and
+no more, with a "Do not:" list. It tells you about anything that would widen
+the work, and leaves the decision to you. Then it triages the bead to choose
+how broad the build should be, judging the change you asked for and not
+everything it sits near:
 
 | Triage result | Build |
 |---|---|
