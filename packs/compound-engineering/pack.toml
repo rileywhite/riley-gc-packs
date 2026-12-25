@@ -22,7 +22,7 @@
 
 [pack]
 name = "compound-engineering-tiered"
-version = "0.32.0"
+version = "0.33.0"
 schema = 2
 description = "Compound Engineering as a Gas City build factory, with a capability tier for every agent."
 
@@ -89,13 +89,18 @@ version = "sha:1271e85b5df1420cde814cd9edc6efc328872b73"
 # architecture strategist is the plan reviewer whose whole job is structure,
 # so it sits with the planner it reviews.
 #
-# The brainstormer and planner work with a person in the loop in interactive
-# mode, so they run at medium. Top-tier models think longer per turn and take
-# more initiative; at medium the turns stay short and the questions stay on
-# what was asked. Anthropic notes that lower effort on its top tier often
-# beats prior models at their highest. The plan-review scope guardian also
-# checks every plan for scope creep. The strategist works alone, so it keeps
-# high.
+# The brainstormer works with a person in the loop in interactive mode, so it
+# runs at medium. Top-tier models think longer per turn and take more
+# initiative; at medium the turns stay short and the questions stay on what
+# was asked. Anthropic notes that lower effort on its top tier often beats
+# prior models at their highest.
+#
+# The planner runs at high, although it can also ask questions in interactive
+# mode. Plan review mostly keeps its design and sends back details: a wrong
+# claim about the code, a missed file, a test that cannot fail as described.
+# Each of those costs another pass of the whole review panel, so the planner
+# spends more care on them first. The plan-review scope guardian checks every
+# plan for scope creep. The strategist works alone, so it runs at high too.
 [[patches.agent]]
 name = "ce-brainstorm"
 option_defaults = { model = "principal", effort = "medium" }
@@ -103,7 +108,7 @@ append_fragments = ["plain-language", "gc-lane-notes"]
 
 [[patches.agent]]
 name = "ce-plan"
-option_defaults = { model = "principal", effort = "medium" }
+option_defaults = { model = "principal", effort = "high" }
 append_fragments = ["plain-language", "gc-lane-notes"]
 
 [[patches.agent]]
