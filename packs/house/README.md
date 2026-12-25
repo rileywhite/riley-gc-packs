@@ -27,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.32.0"
+   version = "0.33.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.32.0"
+   version = "0.33.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.32.0"
+   version = "0.33.0"
    ```
 
 2. Run `gc import install`.
@@ -79,8 +79,8 @@ which runs rarely, typically once per build. Both conditions matter. The
 first makes its mistakes the most expensive in the pipeline. The second keeps
 the top tier affordable.
 
-Principals that work with a person in the loop run at medium effort, not
-high. Top-tier models think longer per turn and take more initiative. In a
+Principals that mostly work with a person in the loop run at medium effort,
+not high. Top-tier models think longer per turn and take more initiative. In a
 conversation that means long pauses before each question, and a tendency to
 wander past what was asked. Anthropic notes that lower effort on its top tier
 often beats earlier models at their highest effort.
