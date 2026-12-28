@@ -17,8 +17,10 @@ things.
 
 2. Marks finished drafts ready. A draft whose build has finished, with an
    approved review, is marked ready when all of these hold:
-   - its head is the commit the code review approved, where the build
-     records one (`gc.build.code_review_head`);
+   - its head is the commit the code review approved: the one the build
+     records (`gc.build.code_review_head`), or, for a build that records
+     none, such as build-basic, one that its review files name. A build
+     with neither skips this test;
    - it merges into the default branch without conflicts;
    - it does not conflict with, or share files with, another of our pull
      requests that is already ready.
@@ -123,6 +125,8 @@ an earlier notice), merged or closed without merging.
 "Ours" means a pull request linked to one of this city's builds: its number
 appears in the build's metadata, on its publish step or in its publish
 artifact, or its branch is checked out in one of the build's item worktrees.
+A second build can work in an earlier build's worktree. While it runs, the
+pull request belongs to it, found by the worktree its items record (work_dir).
 Every other pull request is foreign. Foreign pull requests are never changed.
 They never block ours either: whoever merges first wins, and the other side
 rebases. The one exception is a foreign pull request that is about to merge
@@ -208,6 +212,7 @@ REBASE_WAIT_SECS = 900
 # cause with the same check names.
 JOIN_SECS = 24 * 3600
 MERGE_ATTEMPTS = 3
+NOT_REVIEWED = "none of its commits"
 
 NOW = int(time.time())
 FAILED = False
@@ -427,6 +432,7 @@ def builds(rig, rig_path, repo):
         b["_prs"] = set(nums)
         b["_members"] = set()
         b["_item_roots"] = set()
+        b["_worktrees"] = set()
 
     # The publish step names the pull request it opened or pushed to. A
     # build-basic run often records the address there and not on its root.
@@ -448,6 +454,15 @@ def builds(rig, rig_path, repo):
                 root["_members"].add(row["member_id"])
             if row.get("item_root_id"):
                 root["_item_roots"].add(row["item_root_id"])
+
+    # The worktrees a running build's items work in. A build of an open pull
+    # request can reuse an earlier build's worktree, which has the earlier
+    # item's name, and it names the pull request only when it publishes.
+    running = {i: r for r in roots.values() if r.get("status") != "closed" for i in r["_members"]}
+    if running:
+        for item in bd_list(rig, "--all", "--id", ",".join(sorted(running)), "--limit", "0"):
+            if meta(item).get("work_dir"):
+                running[item["id"]]["_worktrees"].add(os.path.basename(meta(item)["work_dir"].rstrip("/")))
     return roots
 
 
@@ -501,7 +516,7 @@ def map_ours(prs, roots, branches):
             # A build that already names its own pull request is not linked
             # to another one by branch: a check fix checks out the old pull
             # request's branch, then may open a new pull request.
-            matches += [r for r in roots.values() if anchor in r["_members"] and r not in matches
+            matches += [r for r in roots.values() if anchor in r["_members"] | r["_worktrees"] and r not in matches
                         and (not r["_prs"] or num in r["_prs"])]
         if not matches:
             continue
@@ -533,6 +548,33 @@ def review_verdict(rig, root):
     if any(o == "fail" for o in outcomes):
         return "not-approved"
     return "unknown"
+
+
+def reviewed_commit(rig_path, root, main, head, before_rebase=""):
+    """The commit the build's review approved, or "" when it cannot be told.
+    before_rebase: the head before the order had GitHub rebase it.
+
+    A build that records none (build-basic) names it in its review files, next
+    to other commits. So the newest commit of the pull request that they name
+    is the reviewed one. When they name commits but none of this pull
+    request's, the answer is "none of its commits"."""
+    recorded = meta(root).get("gc.build.code_review_head", "")
+    if recorded:
+        return recorded
+    text = ""
+    for key in ("gc.build.code_review_context_path", "gc.build.review_report_path"):
+        path = meta(root).get(key) or ""
+        try:
+            with open(os.path.join(rig_path, path), errors="replace") as f:
+                text += f.read() + "\n"
+        except OSError:
+            pass
+    named = tuple(set(re.findall(r"\b[0-9a-f]{7,40}\b", text)))
+    if not named:
+        return ""
+    rc, out, _ = git(rig_path, "rev-list", "--topo-order", f"{main}..{head}")
+    commits = [before_rebase or head, *(out.split() if rc == 0 else [])]
+    return next((c for c in commits if c.startswith(named)), NOT_REVIEWED)
 
 
 def active_sessions(rig, root):
@@ -1720,10 +1762,6 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
             continue
 
         kinds, involved, facts = [], [], []
-        reviewed = meta(root).get("gc.build.code_review_head", "")
-        if reviewed and reviewed not in (head, tip(num)):
-            kinds.append("head-moved")
-            facts.append(f"Its head {head[:12]} is not the reviewed commit {reviewed[:12]}.")
         main_conf = merge_conflicts(rig_path, main, head)
         if main_conf is None:
             warn(f"{key}: git merge-tree failed against {base}")
@@ -1734,8 +1772,13 @@ def evaluate_rig(state, rig, rig_path, cases_by_pr, seen, evaluated):
         mine = changed_files(rig_path, main, head)
         if not main_conf and not SETTINGS["checks-paused"] and not rebased(num, root, main):
             continue
-        if reviewed == tip(num) and "head-moved" in kinds:
-            kinds, facts = [], []  # the order's own rebase, just confirmed
+        # After rebased(), so that the order's own rebase counts as reviewed.
+        reviewed = reviewed_commit(rig_path, root, main, head, tip(num))
+        if reviewed and reviewed not in (head, tip(num)):
+            kinds.insert(0, "head-moved")
+            facts.insert(0, f"Its head {head[:12]} is not the reviewed commit {reviewed[:12]}."
+                         if reviewed != NOT_REVIEWED else
+                         f"Its head is {head[:12]}, and its build's review files name none of its commits.")
 
         hold_for, overlaps = None, []
         for other in sorted(ready_ours):
@@ -2232,6 +2275,7 @@ def case_evidence(bead_id, max_bytes=12000):
     head = pr["headRefOid"]
     ensure_commit(path, head, f"refs/pull/{num}/head")
     root = bd_show(rig, m.get(META + "root", "")) or {}
+    reviewed = reviewed_commit(path, root, main, head)
 
     def clip(text):
         return text if len(text) <= max_bytes else text[:max_bytes] + "\n[... cut ...]\n"
@@ -2243,13 +2287,12 @@ def case_evidence(bead_id, max_bytes=12000):
     print(f"Head now: {head} (case opened at {m.get(META + 'head', '')[:12]})")
     print(f"Build: {root.get('id', '?')} {meta(root).get('gc.formula_name', '')}, "
           f"code review {meta(root).get('gc.build.code_review_status', '') or 'n/a'}, "
-          f"reviewed head {meta(root).get('gc.build.code_review_head', '') or 'not recorded'}")
+          f"reviewed head {reviewed or 'not recorded'}")
     print(f"Default branch: {base} at {main}\n")
     print("## Facts from the order\n")
     print(c.get("description", ""))
     conf = merge_conflicts(path, main, head)
     print(f"\n## Against {base}\n\nConflicting files: {', '.join(conf) if conf else 'none'}")
-    reviewed = meta(root).get("gc.build.code_review_head", "")
     if reviewed and reviewed != head and have_commit(path, reviewed):
         rc, log_out, _ = git(path, "log", "--stat", "--format=%n%h %s (%an)", f"{reviewed}..{head}")
         print(f"\n## Commits after the reviewed commit {reviewed[:12]}\n\n```\n{clip(log_out)}```")

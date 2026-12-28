@@ -1,7 +1,8 @@
 """A shared fix has merged. Four pull requests that waited for it, each in a
 state that once kept one stuck:
   A  its new run is not finished, and GitHub refused it three times before
-  B  failed again on its own head, because GitHub tested it with the old main
+  B  failed again on its own head, because GitHub tested it with the old main;
+     only its review files name the reviewed commit
   C  its head moved after the review, and the steward had already said ready
   D  GitHub cannot rebase it"""
 import hashlib, time
@@ -14,7 +15,9 @@ old_pass = job("Merge gate", "SUCCESS", id=1, run=100)
 git("push", "-q", "origin", f"{heads[F]}:refs/heads/main")  # the fix is on main
 git("fetch", "-q", "origin")
 bug, merged_at = create("advisory", type="bug"), now()
-roots = {n: build(n, heads[n]) for n in (A, B, D)}
+roots = {n: build(n, heads[n]) for n in (A, D)}
+roots[B] = build(B)
+review_files(roots[B], heads[B])
 roots[C] = build(C, "a" * 40)  # the review approved an earlier commit
 fix_build(bug, closed=True, pr_url=url(F), pr_merged_at=merged_at, pr_readiness="merged")
 time.sleep(2)

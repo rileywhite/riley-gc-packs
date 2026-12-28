@@ -158,7 +158,7 @@ if a[:2] == ["pr", "list"]:
     f = fields(FIELDS)
     reply([shown(p, f) for p in w["prs"].values() if p["state"] == "OPEN"])
 if a[:2] == ["pr", "view"]:
-    f = fields(FIELDS | {"state", "mergedAt"})
+    f = fields(FIELDS | {"state", "mergedAt", "body"})
     reply(shown(pr(a[2]), f))
 if a[:2] == ["pr", "ready"]:
     p = pr(a[2])

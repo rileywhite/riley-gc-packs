@@ -51,6 +51,7 @@ tests/run.py merge_queue shared_failure
 | `publish_step_pr` | A build that names its pull request only on its publish step |
 | `release_after_fix` | Pull requests that waited for a shared fix: rebase, new runs, earlier decisions |
 | `required_checks` | "Checks passed" waits for the required check's new run |
+| `second_build` | A second build on an open pull request, and commits that no review covers |
 | `shared_failure` | Several pull requests with the same failure, and the hold on the queue |
 | `stale_billing` | An old billing failure is re-run; a new one pauses the checks |
 
