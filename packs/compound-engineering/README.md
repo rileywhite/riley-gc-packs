@@ -27,7 +27,7 @@ roles.
    ```toml
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.33.1"
+   version = "0.34.0"
    ```
 
 2. Run `gc import install`.
@@ -64,7 +64,7 @@ tier here.
 | Agent | Role | Tier | Effort |
 |---|---|---|---|
 | ce-brainstorm | requirements, interactive | principal | medium |
-| ce-plan | planning, interactive | principal | high |
+| ce-plan | planning, interactive | principal | medium |
 | ce-architecture-strategist | plan review: architecture | principal | high |
 | ce-coherence-reviewer | plan review | engineer | high |
 | ce-feasibility-reviewer | plan review | engineer | high |
@@ -97,14 +97,15 @@ Why some agents sit where they do:
 - **The planner, brainstormer and architecture strategist are principals.**
   They decide what gets built and how it is structured. They run once per
   build or once per plan-review pass, which keeps the top tier affordable.
-- **The brainstormer runs at medium effort.** In interactive mode it asks you
-  questions. Top-tier models think longer per turn and take more initiative,
-  so medium keeps the pauses short and the questions on what you asked.
-- **The planner runs at high effort,** although it can also ask you questions
-  in interactive mode. Plan review mostly keeps its design and sends back
-  details, such as a missed file or a wrong claim about the code. Each time,
-  the whole review panel runs again, so more care in the plan can save a pass.
-  The scope guardian reviews every plan for scope creep.
+- **The interactive principals run at medium effort.** In interactive mode the
+  brainstormer and planner ask you questions. Top-tier models think longer per
+  turn and take more initiative, so medium keeps the pauses short and the
+  questions on what you asked. The scope guardian also reviews every plan for
+  scope creep.
+- **Higher effort did not pay off for the planner.** We compared ten plans
+  written at high effort with twenty at medium. The plans at high were nearly
+  twice as long and cost about two-thirds more to plan and review. Plan review
+  sent them back just as often.
 - **ce-work matches gc's implementation worker:** an operator at `xhigh`.
   The plan and every review lane above it are engineers or principals, so it
   builds work that is already defined and is checked afterwards.
