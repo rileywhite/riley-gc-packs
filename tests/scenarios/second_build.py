@@ -62,6 +62,8 @@ finish(first[C], C, heads[C])
 finish(first[D], D, heads[D][:8])
 finish(first[E], E)
 heads[C] = commit(C, f"late-{C}.txt", "late\n")
+git("fetch", "-q", "origin")
+git("merge", "-q", "--ff-only", "origin/main")  # an earlier scenario can have moved it
 with open(f"{RIG}/pr-{A}.txt", "w") as f:  # main gets another version of A's file
     f.write("main\n")
 git("add", f"pr-{A}.txt")
