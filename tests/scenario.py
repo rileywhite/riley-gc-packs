@@ -151,7 +151,7 @@ def pull(n, head, draft=False, checks=(), required=(), **extra):
     """An open pull request. required: rows of `gh pr checks --required`.
     bin/gh works out mergeStateStatus; github_says="BLOCKED" overrides it."""
     return {"number": n, "isDraft": draft, "headRefName": f"pr-{n}", "headRefOid": head, "url": url(n),
-            "autoMergeRequest": None, "isCrossRepository": False, "title": f"pr {n}", "mergeable": "MERGEABLE",
+            "autoMergeRequest": None, "isCrossRepository": False, "title": f"pr {n}", "body": "", "mergeable": "MERGEABLE",
             "statusCheckRollup": list(checks),
             "required": list(required), "state": "OPEN", "mergedAt": None, **extra}
 
@@ -197,6 +197,18 @@ def build(n, head=None, closed=True, **values):
     if closed:
         close(root)
     return root
+
+
+def review_files(root, commit):
+    """The review files a build-basic run leaves: its root records where they
+    are, but not which commit was reviewed."""
+    folder = f"{RIG}/plans/{root}"
+    os.makedirs(folder)
+    for name, text in (("context", f"| Base | `{git('rev-parse', 'origin/main')}` |\n| Head (commit id) | `{commit}` |\n"),
+                       ("report", "verdict: approve\n")):
+        with open(f"{folder}/review-{name}.md", "w") as f:
+            f.write(text)
+    set_meta(root, code_review_context_path=f"{folder}/review-context.md", review_report_path=f"{folder}/review-report.md")
 
 
 def fix_build(bug, closed=False, **values):

@@ -27,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.33.0"
+   version = "0.33.1"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.33.0"
+   version = "0.33.1"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.33.0"
+   version = "0.33.1"
    ```
 
 2. Run `gc import install`.
@@ -457,6 +457,8 @@ at the open pull requests against the default branch.
 A pull request is **ours** when it belongs to one of this city's builds: its
 number appears in the build's metadata, on its publish step or in its publish
 artifact, or its branch is checked out in one of the build's item worktrees.
+A second build, such as a check fix, can work on the same pull request in the
+first build's worktree. While it runs, the pull request belongs to it.
 Every other pull request is **foreign**. The order never changes a foreign pull
 request.
 
@@ -468,8 +470,10 @@ request.
 
 The checks for a finished draft, oldest build first:
 
-1. **Its head is the reviewed commit**, where the build records one
-   (`gc.build.code_review_head`). If not, it opens a case.
+1. **Its head is the reviewed commit.** If not, it opens a case. A
+   `compound-build` run records that commit (`gc.build.code_review_head`). A
+   `build-basic` run does not, so the order looks for it in the run's review
+   files. A build with neither skips this check.
 2. **It merges cleanly into the default branch.** If not, it opens a case.
 3. **It does not conflict with one of our ready pull requests.** If it does,
    it waits for that one to merge, then checks again. Because drafts go oldest
