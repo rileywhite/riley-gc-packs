@@ -156,6 +156,54 @@ A documentation-only merge gets no tag and no release.
 from the fork [rileywhite/gascity-packs](https://github.com/rileywhite/gascity-packs),
 pinned to one commit. Always move all three pins together.
 
+## Known gap: split storage
+
+These packs support cities with single storage only. Close this gap before a
+gc release requires split storage. Until then, the house pack's `gc doctor`
+check, `house:city-storage`, tells city owners. It warns on a split city, and
+on any gc release after 1.6.
+
+**The two layouts:**
+
+| Layout | Work beads | Workflow steps, sessions, mail, orders, nudges |
+|---|---|---|
+| Single | the city's and rigs' bead stores (Dolt) | the same stores |
+| Split, the default for new cities from gc 1.6.0 | the same as single | one SQLite store for the city, in `.gc/store` |
+
+**Why it matters:**
+- The [gc 1.6.0 release notes](https://github.com/gastownhall/gascity/releases/tag/v1.6.0)
+  say the old nudge delivery will be removed "one release after" split became
+  the default. A city whose session store cannot use the new delivery must
+  then split before it can start. Read the notes of each later gc release for
+  this before you upgrade.
+- gc's documentation reports much faster infrastructure reads on a split
+  city. We have not measured it.
+
+**What to do:**
+1. **Settings:** `city-settings.py` keeps its values with `gc bd kv set`, which
+   a split city refuses. gc 1.6.1 allows `gc bd config set` there for keys
+   under `custom.`, which may be a replacement. Carry over the values a city
+   already has.
+2. **Orders:** check every order that reads or deletes workflow records,
+   mainly `pr-readiness`, `notify-mayor-on-workflow-result` and
+   `prune-workflow-steps`. On a split city those records are in the city's
+   SQLite store, not in the rig's store.
+3. **Prompts and fragments:** check the `gc bd` commands they give agents
+   against the list of what a split city refuses.
+4. **Tests:** run every scenario with both layouts. `tests/run.py` creates its
+   cities with `--storage single`, and `tests/scenario.py` reads mail with
+   `gc bd sql`, which may not see a split city's mail.
+5. **A real city:** rehearse with `gc storage split --dry-run`, then split the
+   least busy city first.
+6. **When split works:** remove the `house:city-storage` check and this section,
+   and update "Before you install" in the root README.
+
+If a new gc release still works with single storage, raise the version in
+`packs/house/doctor/city-storage/run.sh` instead.
+
+gc's [split storage runbook](https://github.com/gastownhall/gascity/blob/v1.6.1/docs/runbooks/split-storage-classes.md)
+covers splitting a city, reversing it, and what `gc bd` refuses.
+
 ## Errata
 
 [ERRATA.md](ERRATA.md) lists every workaround these packs carry for a defect

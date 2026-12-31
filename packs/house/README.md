@@ -27,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.34.1"
+   version = "0.35.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.34.1"
+   version = "0.35.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.34.1"
+   version = "0.35.0"
    ```
 
 2. Run `gc import install`.
@@ -873,6 +873,20 @@ database takes longer. It connects the way the `bd` pack's own scripts do,
 with `GC_DOLT_HOST`, `GC_DOLT_PORT`, `GC_DOLT_USER` and `GC_DOLT_PASSWORD`.
 When `GC_DOLT_PORT` is not set, it reads the port from
 `.gc/runtime/packs/dolt/dolt-state.json`.
+
+## The storage check
+
+These packs need a city with single storage. `gc doctor` checks this as
+`house:city-storage`. Run it before and after you upgrade gc:
+
+```bash
+gc doctor --check house:city-storage
+```
+
+It warns when the city uses split storage, and when gc is newer than 1.6,
+because a later release may need split storage before some cities can start.
+[CONTRIBUTING.md](../../CONTRIBUTING.md#known-gap-split-storage) says what does
+not work on a split city, and what is left to do.
 
 ## What still belongs in your city.toml
 

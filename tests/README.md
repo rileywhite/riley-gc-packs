@@ -25,6 +25,8 @@ tests/run.py merge_queue shared_failure
 - **Your own cities are safe.** Each run makes new scratch cities in your
   temporary directory, ignores any city named in your environment, and stops
   only its own Dolt servers. It never starts the cities.
+- **The scratch cities use single storage,** as these packs require. See
+  [Known gap: split storage](../CONTRIBUTING.md#known-gap-split-storage).
 - **When a scenario fails,** the run prints the failed checks and keeps the
   scratch cities, with a log for each scenario. Delete that directory when you
   are done. `--keep` keeps it when everything passes.
@@ -36,13 +38,14 @@ tests/run.py merge_queue shared_failure
 |---|---|
 | `gc`, `bd`, Dolt, git, the packs' scripts | Real |
 | GitHub | [bin/gh](bin/gh), a strict stand-in for `gh` |
-| Agents | None run. A scenario writes the records an agent would leave. |
+| Agents | None run. A scenario writes the records an agent would leave. If gc starts one, [bin/claude](bin/claude) stops it at once. |
 
 ## Scenarios
 
 | Scenario | What it covers |
 |---|---|
 | `auto_merge` | Auto-merge without a merge queue: skipped checks, and refusals by GitHub |
+| `city_storage` | The `gc doctor` check for the city's storage layout |
 | `check_failure` | A failed check, its investigation, a fix that replaces the pull request, and a billing pause |
 | `fix_from_main` | A fix built from main, which must not close the pull request it fixes |
 | `fold_investigations` | Separate investigations of one failure, left by older releases |
