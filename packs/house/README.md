@@ -27,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.34.0"
+   version = "0.34.1"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.34.0"
+   version = "0.34.1"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.34.0"
+   version = "0.34.1"
    ```
 
 2. Run `gc import install`.
@@ -311,7 +311,10 @@ it, and does not repeat an older run's finish notice.
 What a notice contains:
 
 - **Subject:** the review verdict. It does not use `gc.outcome`, which can read
-  `fail` for a run whose reviews all approved.
+  `fail` for a run whose reviews all approved. The verdict is the run's
+  `gc.build.code_review_status`. `build-basic` keeps it on its
+  `Finalize ... review` steps instead, and `build-from-review` in
+  `gc.build.repair_status`. The `pr-readiness` order reads it the same way.
 - **Body:** the run, its source bead, each review's status and rounds, the
   publish status, the pull request link, and a `PR readiness:` line saying
   whether the pull request was marked ready or is still a draft, and why.
@@ -472,8 +475,8 @@ The checks for a finished draft, oldest build first:
 
 1. **Its head is the reviewed commit.** If not, it opens a case. A
    `compound-build` run records that commit (`gc.build.code_review_head`). A
-   `build-basic` run does not, so the order looks for it in the run's review
-   files. A build with neither skips this check.
+   `build-basic` or `build-from-review` run does not, so the order looks for it
+   in the run's review files. A build with neither skips this check.
 2. **It merges cleanly into the default branch.** If not, it opens a case.
 3. **It does not conflict with one of our ready pull requests.** If it does,
    it waits for that one to merge, then checks again. Because drafts go oldest
