@@ -19,6 +19,26 @@ A city imports `gc`, `bd` and `house` together, and can add
 them, such as `gc.implementation-worker`, and several upstream packs expect
 these exact names.
 
+## Before you install: use single storage
+
+These packs need a city with **single storage**, where one bead store holds
+everything. From 1.6.0, `gc init` gives a new city split storage instead, so
+create the city with:
+
+```bash
+gc init --storage=single <path>
+```
+
+To check an existing city, run `gc doctor --check house:city-storage` in it
+once the packs are installed. Upgrading gc does not change a city's storage,
+but run the check before and after each gc upgrade: a release after 1.6 may
+need split storage.
+
+**On a city with split storage,** the auto-merge, hold-new-work and
+checks-paused settings cannot be changed, because gc refuses `gc bd kv set`
+there. The orders that read builds are untested. See
+[CONTRIBUTING.md: Known gap: split storage](CONTRIBUTING.md#known-gap-split-storage).
+
 ## Install
 
 1. In your city's `pack.toml`, add the imports:
@@ -26,20 +46,20 @@ these exact names.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.34.1"
+   version = "0.35.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.34.1"
+   version = "0.35.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.34.1"
+   version = "0.35.0"
 
    # optional
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.34.1"
+   version = "0.35.0"
    ```
 
 2. Run `gc import install`.

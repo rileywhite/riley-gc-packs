@@ -1,0 +1,5 @@
+#!/bin/sh
+# No agent runs in a scenario. gc can still start the mayor when an order
+# mails it, so this stands in for Claude Code and stops at once.
+echo "stand-in claude: no agent runs in the test scenarios" >&2
+exit 1
