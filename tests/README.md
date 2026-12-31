@@ -50,6 +50,7 @@ tests/run.py merge_queue shared_failure
 | `merge_queue` | Joining a merge queue, and each way of leaving it |
 | `publish_step_pr` | A build that names its pull request only on its publish step |
 | `release_after_fix` | Pull requests that waited for a shared fix: rebase, new runs, earlier decisions |
+| `repair_status` | Builds, such as `build-from-review`, that record their review's result as a repair status |
 | `required_checks` | "Checks passed" waits for the required check's new run |
 | `second_build` | A second build on an open pull request, and commits that no review covers |
 | `shared_failure` | Several pull requests with the same failure, and the hold on the queue |

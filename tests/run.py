@@ -48,7 +48,9 @@ def setup(root):
         sh("git", "config", k, v, cwd=rig)
     sh("git", "commit", "-q", "--allow-empty", "-m", "init", cwd=rig)
     sh("git", "remote", "add", "origin", "https://github.com/example/app.git", cwd=rig)
-    sh("gc", "init", "--no-start", "--name", "packtest", city)
+    # One bead store, as in the cities these packs run in. gc 1.6 gives a new
+    # city split storage, where `gc bd kv set` (city-settings.py) is refused.
+    sh("gc", "init", "--no-start", "--storage", "single", "--name", "packtest", city)
     with open(f"{city}/pack.toml", "w") as f:
         f.write('[pack]\nname = "packtest"\nschema = 2\n')
         for p in PACKS:

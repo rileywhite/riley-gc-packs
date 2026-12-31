@@ -16,11 +16,14 @@ things.
    early a second time, it is left alone and handed to the steward instead.
 
 2. Marks finished drafts ready. A draft whose build has finished, with an
-   approved review, is marked ready when all of these hold:
+   approved review, is marked ready when all of these hold. The review's
+   result is gc.build.code_review_status; build-basic keeps it on its
+   "Finalize ... review" steps, and build-from-review in
+   gc.build.repair_status:
    - its head is the commit the code review approved: the one the build
      records (`gc.build.code_review_head`), or, for a build that records
-     none, such as build-basic, one that its review files name. A build
-     with neither skips this test;
+     none, such as build-basic or build-from-review, one that its review
+     files name. A build with neither skips this test;
    - it merges into the default branch without conflicts;
    - it does not conflict with, or share files with, another of our pull
      requests that is already ready.
@@ -526,11 +529,24 @@ def map_ours(prs, roots, branches):
     return owner
 
 
+def code_review_status(root):
+    """The build's code review status, "" when its root records none.
+
+    build-from-review, and the build-from-* formulas that extend it, record
+    the result of review and repair in gc.build.repair_status instead. Its
+    other values say nothing final. The notify order reads it the same way."""
+    m = meta(root)
+    repair = m.get("gc.build.repair_status", "") or ""
+    return m.get("gc.build.code_review_status") or {
+        "not_needed": "approved", "approved": "approved",
+        "repairable": "repairable", "blocked": "blocked", "exhausted": "exhausted"}.get(repair, "")
+
+
 def review_verdict(rig, root):
     """approved, not-approved or unknown, read the way the notify order does."""
     m = meta(root)
     plan = m.get("gc.build.plan_review_status", "") or ""
-    code = m.get("gc.build.code_review_status", "") or ""
+    code = code_review_status(root)
     ok = {"approved", "reported"}
     if (plan and plan not in NORMAL_REVIEW | ok) or (code and code not in NORMAL_REVIEW | ok):
         return "not-approved"
@@ -554,10 +570,10 @@ def reviewed_commit(rig_path, root, main, head, before_rebase=""):
     """The commit the build's review approved, or "" when it cannot be told.
     before_rebase: the head before the order had GitHub rebase it.
 
-    A build that records none (build-basic) names it in its review files, next
-    to other commits. So the newest commit of the pull request that they name
-    is the reviewed one. When they name commits but none of this pull
-    request's, the answer is "none of its commits"."""
+    A build that records none (build-basic, build-from-review) names it in its
+    review files, next to other commits. So the newest commit of the pull
+    request that they name is the reviewed one. When they name commits but
+    none of this pull request's, the answer is "none of its commits"."""
     recorded = meta(root).get("gc.build.code_review_head", "")
     if recorded:
         return recorded
@@ -2286,7 +2302,7 @@ def case_evidence(bead_id, max_bytes=12000):
     print(f"Title: {pr['title']}")
     print(f"Head now: {head} (case opened at {m.get(META + 'head', '')[:12]})")
     print(f"Build: {root.get('id', '?')} {meta(root).get('gc.formula_name', '')}, "
-          f"code review {meta(root).get('gc.build.code_review_status', '') or 'n/a'}, "
+          f"code review {code_review_status(root) or 'n/a'}, "
           f"reviewed head {reviewed or 'not recorded'}")
     print(f"Default branch: {base} at {main}\n")
     print("## Facts from the order\n")

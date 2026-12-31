@@ -31,6 +31,12 @@
 #   plan-review:<status>    gc.build.plan_review_status left the normal states
 #   code-review:<status>    gc.build.code_review_status left the normal states
 #
+# build-from-review, and the build-from-* formulas that extend it, record the
+# result of review and repair in gc.build.repair_status instead. When a root
+# has no code_review_status, that field stands in for it: not_needed and
+# approved read as approved, and repairable, blocked and exhausted as they are.
+# The pr-readiness order reads it the same way.
+#
 # Normal review states are empty, draft, ready, pending, running,
 # in_progress and approved. Anything else (failed, changes_required,
 # blocked...) is worth telling the mayor while the run is still going,
@@ -158,7 +164,15 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         add
         | unique_by(.id)[]
         | select(((.metadata // {})["gc.source_anchor_id"] // "") == "")
-        | (.metadata // {}) as $m
+        | . as $root
+        | (.metadata // {})
+        | (.["gc.build.repair_status"] // "") as $repair
+        | if (.["gc.build.code_review_status"] // "") == "" then
+            .["gc.build.code_review_status"] = ({not_needed: "approved", approved: "approved",
+              repairable: "repairable", blocked: "blocked", exhausted: "exhausted"}[$repair] // "")
+          else . end
+        | . as $m
+        | $root
         | {
             id, title, status, closed_at,
             m: $m,

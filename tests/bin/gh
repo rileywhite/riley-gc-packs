@@ -140,6 +140,11 @@ def graphql():
 
 if a[:2] == ["api", "graphql"]:
     graphql()
+if a == ["auth", "token"]:
+    # gc asks for one by itself. Answer as a signed-out gh, and do not log it:
+    # it is not a call the scripts make.
+    print("no oauth token found for github.com", file=sys.stderr)
+    sys.exit(1)
 log(" ".join(a))
 if a[:2] == ["repo", "view"] and arg("--json") == "defaultBranchRef":
     reply({"defaultBranchRef": {"name": "main"}})
