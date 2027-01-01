@@ -46,20 +46,20 @@ there. The orders that read builds are untested. See
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.35.1"
+   version = "0.36.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.35.1"
+   version = "0.36.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.35.1"
+   version = "0.36.0"
 
    # optional
    [imports.compound-engineering]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/compound-engineering"
-   version = "0.35.1"
+   version = "0.36.0"
    ```
 
 2. Run `gc import install`.

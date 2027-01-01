@@ -23,6 +23,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
 | 3 | Build artifacts use relative `gc-plans/...` paths, but item worktrees have no `gc-plans/`, so some lanes write their artifacts inside the item worktree | [gascity-packs#700](https://github.com/gastownhall/gascity-packs/issues/700) (open) | house fragment `gc-lane-notes` | 0.25.0 |
 | 4 | The review-fix step (`apply-review-findings`) names no case for "the report asked for changes and every required fix is applied" | [gascity-packs#701](https://github.com/gastownhall/gascity-packs/issues/701) (open) | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
 | 5 | On a re-run, the previous run's artifacts sit at the paths the new run records, and the artifact check accepts them | [gascity-packs#702](https://github.com/gastownhall/gascity-packs/issues/702) (open) | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
+| 6 | `gc hook --claim` closes a running build as skipped once its coding tasks close, so nothing reviews or publishes the work | [gascity#9325](https://github.com/gastownhall/gascity/issues/9325) (open) | house order `keep-build-input` | 0.36.0 |
 
 ### 1. Plan reviewers get their review context
 
@@ -78,6 +79,36 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
   re-run's artifacts with the previous run's.
 - **Remove when:** upstream fixes #702, so the artifact check rejects another
   run's file. Remove that section from `ce-review-loop-notes`.
+
+### 6. A build outlives its coding tasks
+
+- **Symptom:** a build closes with the outcome `skipped` and the reason "hook
+  --claim: input convoy work already terminal; nothing to do". The coding is
+  finished, but the review, finalize and publish steps never run.
+- **Cause:** a build's decompose step points the run's `gc.input_convoy_id` at
+  the convoy of its coding tasks, because the drain step hands out the convoy
+  named there. gc also reads that field as the run's own input, and closes a
+  run whose input is done.
+- **Workaround:** once the tasks are handed out, the `keep-build-input` order
+  points the field back at the convoy the build was launched on.
+- **Not covered:**
+  - a build launched on its coding tasks, such as `build-from-convoy`;
+  - a build whose original request is closed, or assigned outside the run,
+    before the build ends;
+  - coding that ends before the order has run.
+- **Remove when:** either of these is true of every city.
+  1. It runs a gc release that keeps a run whose own drain handed out its
+     input convoy, as [gascity#9956](https://github.com/gastownhall/gascity/pull/9956) proposes. That
+     needs no pack change.
+  2. It runs a gc release in which a formula can declare that it settles its
+     own input, as [gascity#8871](https://github.com/gastownhall/gascity/pull/8871) proposes, and the
+     fork's build formulas declare it
+     ([gascity-packs#658](https://github.com/gastownhall/gascity-packs/issues/658)). gc's release alone is
+     not enough.
+
+  The first check of the `keep_build_input` scenario fails once gc no longer
+  has the defect. Remove the order, its script, the scenario and its section
+  in the house README.
 
 ## How to remove a workaround
 

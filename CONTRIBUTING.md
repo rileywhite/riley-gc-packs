@@ -185,8 +185,8 @@ on any gc release after 1.6.
    under `custom.`, which may be a replacement. Carry over the values a city
    already has.
 2. **Orders:** check every order that reads or deletes workflow records,
-   mainly `pr-readiness`, `notify-mayor-on-workflow-result` and
-   `prune-workflow-steps`. On a split city those records are in the city's
+   mainly `pr-readiness`, `notify-mayor-on-workflow-result`,
+   `keep-build-input` and `prune-workflow-steps`. On a split city those records are in the city's
    SQLite store, not in the rig's store.
 3. **Prompts and fragments:** check the `gc bd` commands they give agents
    against the list of what a split city refuses.

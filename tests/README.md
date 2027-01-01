@@ -49,6 +49,7 @@ tests/run.py merge_queue shared_failure
 | `check_failure` | A failed check, its investigation, a fix that replaces the pull request, and a billing pause |
 | `fix_from_main` | A fix built from main, which must not close the pull request it fixes |
 | `fold_investigations` | Separate investigations of one failure, left by older releases |
+| `keep_build_input` | A build that gc would close once its coding tasks close, before its review (ERRATA 6) |
 | `main_failure` | The mail about a workflow that starts failing on the default branch |
 | `merge_queue` | Joining a merge queue, and each way of leaving it |
 | `publish_step_pr` | A build that names its pull request only on its publish step, under any of the keys agents use |
