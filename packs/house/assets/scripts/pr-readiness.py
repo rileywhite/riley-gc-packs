@@ -399,6 +399,7 @@ def pr_numbers_in(text, repo):
 
 
 PR_KEY_RE = re.compile(r"(^|[._])(pr|pr_url|work_pr|publish_pr_url)$")
+PR_ADDRESS_RE = re.compile(r"https://github\.com/[^/\s]+/[^/\s]+/pull/\d+/?")
 
 
 def builds(rig, rig_path, repo):
@@ -439,11 +440,16 @@ def builds(rig, rig_path, repo):
 
     # The publish step names the pull request it opened or pushed to. A
     # build-basic run often records the address there and not on its root.
-    # The outcome's text varies between runs, so only the key is matched.
+    # No prompt names the key for the address, so agents pick one: any key
+    # that names the build's pull request on a root counts here too, when its
+    # value is only an address. The notify order reads the step the same way.
+    # The outcome's text varies between runs, so only its key is matched.
     for s in bd_list(rig, "--all", "--has-metadata-key", "gc.publish_outcome", "--limit", "0"):
         root = roots.get(meta(s).get("gc.root_bead_id", ""))
         if root:
-            root["_prs"].update(pr_numbers_in(meta(s).get("gc.pr_url", ""), repo))
+            for k, v in meta(s).items():
+                if isinstance(v, str) and PR_KEY_RE.search(k) and PR_ADDRESS_RE.fullmatch(v.strip()):
+                    root["_prs"].update(pr_numbers_in(v, repo))
 
     # Item worktrees: each drain row names a member (source anchor) and the
     # item workflow that ran in its worktree.

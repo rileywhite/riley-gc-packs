@@ -51,7 +51,7 @@ tests/run.py merge_queue shared_failure
 | `fold_investigations` | Separate investigations of one failure, left by older releases |
 | `main_failure` | The mail about a workflow that starts failing on the default branch |
 | `merge_queue` | Joining a merge queue, and each way of leaving it |
-| `publish_step_pr` | A build that names its pull request only on its publish step |
+| `publish_step_pr` | A build that names its pull request only on its publish step, under any of the keys agents use |
 | `release_after_fix` | Pull requests that waited for a shared fix: rebase, new runs, earlier decisions |
 | `repair_status` | Builds, such as `build-from-review`, that record their review's result as a repair status |
 | `required_checks` | "Checks passed" waits for the required check's new run |
