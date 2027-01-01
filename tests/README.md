@@ -38,7 +38,7 @@ tests/run.py merge_queue shared_failure
 |---|---|
 | `gc`, `bd`, Dolt, git, the packs' scripts | Real |
 | GitHub | [bin/gh](bin/gh), a strict stand-in for `gh` |
-| Agents | None run. A scenario writes the records an agent would leave. If gc starts one, [bin/claude](bin/claude) stops it at once. |
+| Agents | None run. A scenario writes the records an agent would leave. gc's sessions are its own fake (`GC_SESSION=fake`), and [bin/claude](bin/claude) stops a real one at once. |
 
 ## Scenarios
 

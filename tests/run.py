@@ -22,10 +22,12 @@ running = set()  # scenario processes, each the leader of its own group
 def clean_env(root):
     """The caller's environment without anything that names a city, a bead
     store or a git repository, so a run started inside a real city cannot
-    reach it. The stand-in gh comes first on PATH."""
+    reach it. The stand-in gh comes first on PATH. Sessions are gc's own fake:
+    with real ones, each mail to the mayor could wait a minute for a session
+    that cannot start, and the order that sent it ran out of time."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GC_", "BD_", "BEADS_", "GIT_", "GH_", "GITHUB_"))}
     env.update(PATH=os.path.join(root, "bin") + os.pathsep + env["PATH"], GC_CITY=os.path.join(root, "city"),
-               PACK_TEST_ROOT=root)
+               PACK_TEST_ROOT=root, GC_SESSION="fake")
     return env
 
 
