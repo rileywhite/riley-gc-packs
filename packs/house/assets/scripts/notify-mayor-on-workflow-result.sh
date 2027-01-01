@@ -247,7 +247,16 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         [ -n "$PR_URL" ] || PR_URL="$(mget gc.build.pr_url)"
         [ -n "$PR_URL" ] || PR_URL="$(mget gc.build.publish_pr_url)"
         if [ -z "$PR_URL" ]; then
-            PR_URL="$(jq -r '[.[] | (.metadata // {})["gc.pr_url"] // empty] | last // ""' <<<"$CHILDREN" 2>/dev/null)"
+            # No prompt names the publish step's key for the address, so agents
+            # pick one. Keep this in step with PR_KEY_RE in pr-readiness.py.
+            PR_URL="$(jq -r '
+                [ .[] | (.metadata // {})
+                  | .["gc.pr_url"]
+                    // (select(has("gc.publish_outcome")) | to_entries
+                        | map(select((.key | test("(^|[._])(pr|pr_url|work_pr|publish_pr_url)$"))
+                            and (.value | type == "string" and test("^https://github\\.com/[^/\\s]+/[^/\\s]+/pull/[0-9]+/?$")))
+                          | .value | rtrimstr("/")) | last)
+                    // empty ] | last // ""' <<<"$CHILDREN" 2>/dev/null)"
         fi
         if [ -z "$PR_URL" ]; then
             PUB_ART="$(mget gc.build.publish_artifact_path)"
