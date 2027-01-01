@@ -18,7 +18,7 @@ def convoy(title, *members):
 
 def started(title, drain="expanded", closed=False, **request):
     """A build whose decompose step has run. Returns its parts."""
-    b = {"request": create(f"{title}: request"), "task": create(f"{title}: coding task")}
+    b = {"request": create(f"{title}: request"), "task": create(f"{title}: coding task", {"work_dir": f"{RIG}/worktrees/{title}"})}
     b["launch"], b["tasks"] = convoy(f"{title}: launch", b["request"]), convoy(f"{title}: coding tasks", b["task"])
     b["root"] = create(title, {"gc.kind": "workflow", "gc.formula_contract": "graph.v2", "gc.formula_name": "build-basic",
                                "gc.var.convoy_id": b["launch"], "gc.input_convoy_id": b["tasks"]})
@@ -30,7 +30,8 @@ def started(title, drain="expanded", closed=False, **request):
 
 
 def drain_step(b, state):
-    parent = {"gc.drain_parent_convoy_id": b["tasks"], "gc.drain_count": "1"} if state == "expanded" else {}
+    parent = {"gc.drain_parent_convoy_id": b["tasks"], "gc.drain_count": "1",
+              "gc.drain_manifest.v1": json.dumps({"rows": [{"member_id": b["task"]}]})} if state == "expanded" else {}
     return create("drain", {"gc.kind": "drain", "gc.root_bead_id": b["root"], "gc.drain_state": state, **parent})
 
 
@@ -56,6 +57,9 @@ def order():
     return p.stdout
 
 
+NOTICES = ("notify-mayor-on-workflow-result",)
+step("0. before any build", NOTICES)  # the notice order's first run in a city mails nothing
+
 print("1. without the order, gc closes the build")
 lost = started("lost")
 close(lost["task"])
@@ -63,6 +67,16 @@ p = claim()
 equal("gc still has the defect (if this fails, see ERRATA.md, entry 6)",
       [(show(lost[k])["status"], show(lost[k])["metadata"].get("gc.outcome")) for k in ("root", "review")],
       [("closed", "skipped")] * 2)
+# gc is right to close this one: its request was done before any task was handed out.
+done = create("done before it started", {"gc.kind": "workflow", "gc.formula_contract": "graph.v2", "gc.formula_name": "build-basic", "gc.outcome": "skipped"})
+bd("close", done, "-r", "hook --claim: input convoy work already terminal; nothing to do", rig="t")
+s = step("the notices", NOTICES)
+notices = [m for m in s.mail if m.startswith("Run closed early by gc: ")]
+equal("one notice says gc closed a build early", len(notices), 1)
+body = mail_body(notices[0]) if notices else ""
+check("it names the build, its worktree and the next step",
+      all(t in body for t in (lost["root"], f"{RIG}/worktrees/lost", "launch build-from-review", "ERRATA 6")), body)
+check("a build closed for good reason gets the usual notice", s.mailed(f"Run finished: {done} build-basic", "run outcome: skipped"), s.mail)
 
 print("2. the order points the input back, and gc hands out the review")
 kept = started("kept")

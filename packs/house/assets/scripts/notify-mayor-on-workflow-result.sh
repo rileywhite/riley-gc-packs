@@ -174,7 +174,7 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         | . as $m
         | $root
         | {
-            id, title, status, closed_at,
+            id, title, status, closed_at, close_reason,
             m: $m,
             keys: (
               [ (($m["gc.build.plan_review_status"] // "") | select(normal | not) | "plan-review:" + .),
@@ -323,6 +323,22 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             fi
         fi
 
+        # ERRATA 6: gc closed the run because its coding tasks were done. gc
+        # gives the same reason when the request was done before any task was
+        # handed out, and is right then. CODE_AT: the tasks' worktrees.
+        CLOSED_EARLY=""; CODE_AT=""
+        if [ "$STATUS" = closed ] && [ "$OUTCOME" = skipped ] \
+           && [[ "$(jq -r '.close_reason // .m.close_reason // ""' <<<"$ROOT")" == *"input convoy work already terminal"* ]]; then
+            TASKS="$(jq -r '.[] | (.metadata // {}) | select(.["gc.kind"] == "drain")
+                | (.["gc.drain_manifest.v1"] // "{}" | fromjson? // {}) | (.rows // [])[].member_id // empty' <<<"$CHILDREN" 2>/dev/null)"
+            [ -n "$TASKS" ] && CLOSED_EARLY=1
+            for TASK in $TASKS; do
+                DIR="$(bd_in "$RIG" show "$TASK" --json 2>/dev/null </dev/null | first_bead | jq -r '.metadata.work_dir // ""' 2>/dev/null)"
+                [ -n "$DIR" ] && CODE_AT="$CODE_AT${CODE_AT:+, }$DIR"
+            done
+            [ -n "$CODE_AT" ] || CODE_AT="see work_dir on its coding tasks"
+        fi
+
         LABEL="${SOURCE:-$ID} ${FORMULA:-workflow}"
         PR_PART="no PR"
         [ -n "$PR_URL" ] && PR_PART="PR #${PR_URL##*/}"
@@ -330,6 +346,7 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
         if jq -e 'any(startswith("closed:"))' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="Run finished: $LABEL, $REVIEW, $PR_PART"
             [ "$OUTCOME" = pass ] || SUBJECT="$SUBJECT (run outcome: ${OUTCOME:-none})"
+            [ -n "$CLOSED_EARLY" ] && SUBJECT="Run closed early by gc: $LABEL, $REVIEW, $PR_PART"
         elif jq -e 'index("pr:merged")' <<<"$NEW_KEYS" >/dev/null; then
             SUBJECT="PR merged: $LABEL, PR #${PR_URL##*/}"
             if [ -n "$(mget gc.build.pr_auto_merged_at)" ] && [ -n "$(mget gc.build.pr_queued_at)" ]; then
@@ -375,6 +392,13 @@ while IFS=$'\t' read -r RIG RIG_PATH; do
             echo "Rig:          ${RIG:-city}"
             echo "Settings:     ${SETTINGS_LINE:-cannot read the city settings}"
             echo "New:          $(jq -r 'join(", ")' <<<"$NEW_KEYS")"
+            if [ -n "$CLOSED_EARLY" ]; then
+                echo
+                echo "gc closed this run too early: a known gc bug (gastownhall/gascity#9325; ERRATA 6 in riley-gc-packs). The coding is done, but the steps after it never ran."
+                echo "- Keep the worktrees. The finished code may be nowhere else: $CODE_AT"
+                echo "- To finish the work, launch build-from-review on the source bead. Give it this run's artifact paths, and the same review formula, push and open_pr values."
+                echo
+            fi
             review_line "Plan review" "$PLAN" plan
             review_line "Code review" "$CODE" code
             review_line "Review" "" starter

@@ -27,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.36.0"
+   version = "0.36.1"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.36.0"
+   version = "0.36.1"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.36.0"
+   version = "0.36.1"
    ```
 
 2. Run `gc import install`.
@@ -315,6 +315,9 @@ What a notice contains:
   `gc.build.code_review_status`. `build-basic` keeps it on its
   `Finalize ... review` steps instead, and `build-from-review` in
   `gc.build.repair_status`. The `pr-readiness` order reads it the same way.
+- **A run that gc closed early** has its own subject, `Run closed early by gc:`,
+  and the body says how to finish the work. See
+  [Keeping builds open until their review](#keeping-builds-open-until-their-review).
 - **Body:** the run, its source bead, each review's status and rounds, the
   publish status, the pull request link, and a `PR readiness:` line saying
   whether the pull request was marked ready or is still a draft, and why.
@@ -772,7 +775,11 @@ because gc would then close the build at once.
 - **No agent:** it runs as a script.
 - **While a build runs,** leave its original request open and unassigned.
 
-To preview it, run this from the city root:
+If gc closes a build early anyway, for example because the order ran late,
+the mayor gets a `Run closed early by gc:` notice. It says where the finished
+code is and how to restart the build from its review.
+
+To preview the order, run this from the city root:
 
 ```bash
 KEEP_BUILD_INPUT_DRY_RUN=1 GC_CITY=$PWD \

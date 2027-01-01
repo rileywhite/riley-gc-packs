@@ -23,7 +23,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
 | 3 | Build artifacts use relative `gc-plans/...` paths, but item worktrees have no `gc-plans/`, so some lanes write their artifacts inside the item worktree | [gascity-packs#700](https://github.com/gastownhall/gascity-packs/issues/700) (open) | house fragment `gc-lane-notes` | 0.25.0 |
 | 4 | The review-fix step (`apply-review-findings`) names no case for "the report asked for changes and every required fix is applied" | [gascity-packs#701](https://github.com/gastownhall/gascity-packs/issues/701) (open) | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
 | 5 | On a re-run, the previous run's artifacts sit at the paths the new run records, and the artifact check accepts them | [gascity-packs#702](https://github.com/gastownhall/gascity-packs/issues/702) (open) | compound-engineering fragment `ce-review-loop-notes` | 0.25.0 |
-| 6 | `gc hook --claim` closes a running build as skipped once its coding tasks close, so nothing reviews or publishes the work | [gascity#9325](https://github.com/gastownhall/gascity/issues/9325) (open) | house order `keep-build-input` | 0.36.0 |
+| 6 | `gc hook --claim` closes a running build as skipped once its coding tasks close, so nothing reviews or publishes the work | [gascity#9325](https://github.com/gastownhall/gascity/issues/9325) (open) | house order `keep-build-input`; a workflow notice | 0.36.0 |
 
 ### 1. Plan reviewers get their review context
 
@@ -90,7 +90,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
   named there. gc also reads that field as the run's own input, and closes a
   run whose input is done.
 - **Workaround:** once the tasks are handed out, the `keep-build-input` order
-  points the field back at the convoy the build was launched on.
+  points the field back at the convoy the build was launched on. If gc closes
+  a build early anyway, the workflow notice says so, where the finished code
+  is, and how to restart from the review.
 - **Not covered:**
   - a build launched on its coding tasks, such as `build-from-convoy`;
   - a build whose original request is closed, or assigned outside the run,
@@ -107,8 +109,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#errata) for when an entry belongs here.
      not enough.
 
   The first check of the `keep_build_input` scenario fails once gc no longer
-  has the defect. Remove the order, its script, the scenario and its section
-  in the house README.
+  has the defect. Remove the order, its script, `CLOSED_EARLY` in
+  `notify-mayor-on-workflow-result.sh`, the scenario, and their text in the
+  house README.
 
 ## How to remove a workaround
 
