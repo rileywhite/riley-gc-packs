@@ -1,0 +1,24 @@
+# keep-build-input stops gc from closing a build before its review.
+#
+# WORKAROUND for gastownhall/gascity#9325: ERRATA.md, entry 6, says when to
+# remove it.
+#
+# A build's decompose step points the run's gc.input_convoy_id at the convoy
+# of its coding tasks, because the drain step hands out the convoy named
+# there. gc also reads that field as the run's own input: once the coding
+# tasks close, the next `gc hook --claim` closes the run and its open steps as
+# skipped, so nothing reviews or publishes the work.
+#
+# Once the tasks are handed out, this order points the field back at the
+# convoy the run was launched on. The drain reads the field only once, so
+# nothing else changes. The shortest coding step seen took 9 minutes, so a run
+# every minute is in time.
+#
+# It is a fixed rule on bead metadata, so it runs as exec with no agent. See
+# assets/scripts/keep-build-input.py.
+[order]
+description = "Keep gc from closing a build as skipped once its coding tasks close"
+trigger = "cooldown"
+interval = "1m"
+timeout = "3m"
+exec = "$PACK_DIR/assets/scripts/keep-build-input.py"

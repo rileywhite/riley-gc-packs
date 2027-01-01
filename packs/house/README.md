@@ -27,15 +27,15 @@ tiers, using the names defined here.
    ```toml
    [imports.gc]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/gc"
-   version = "0.35.1"
+   version = "0.36.0"
 
    [imports.bd]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/bd"
-   version = "0.35.1"
+   version = "0.36.0"
 
    [imports.house]
    source = "https://github.com/rileywhite/riley-gc-packs.git//packs/house"
-   version = "0.35.1"
+   version = "0.36.0"
    ```
 
 2. Run `gc import install`.
@@ -753,6 +753,37 @@ add this to the city's `city.toml`:
 ```toml
 [[orders.overrides]]
 name = "notify-mayor-on-main-failure"
+enabled = false
+```
+
+## Keeping builds open until their review
+
+The `keep-build-input` order stops gc from closing a build as `skipped` when
+its coding tasks close, before the review. It works around a gc defect: see
+[ERRATA 6](../../ERRATA.md#6-a-build-outlives-its-coding-tasks) for the cause,
+what it does not cover, and when to remove it.
+
+Once a build's coding tasks are handed out, the order sets the run's
+`gc.input_convoy_id` back to the convoy the build was launched on. It leaves a
+build alone when its original request is closed or assigned to someone,
+because gc would then close the build at once.
+
+- **Schedule:** every minute, in the city store and every rig store.
+- **No agent:** it runs as a script.
+- **While a build runs,** leave its original request open and unassigned.
+
+To preview it, run this from the city root:
+
+```bash
+KEEP_BUILD_INPUT_DRY_RUN=1 GC_CITY=$PWD \
+  <house pack>/assets/scripts/keep-build-input.py
+```
+
+To turn it off, add this to the city's `city.toml`:
+
+```toml
+[[orders.overrides]]
+name = "keep-build-input"
 enabled = false
 ```
 
